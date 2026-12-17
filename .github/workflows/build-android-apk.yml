@@ -3,11 +3,6 @@ name: Build AMA_G AI Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      app_host:
-        description: 'Live HTTPS domain (e.g. ama-g-ai.onrender.com) without https://'
-        required: false
-        default: ''
   push:
     branches:
       - main
@@ -32,34 +27,51 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Update twa-manifest host if custom domain provided
-        if: ${{ inputs.app_host != '' }}
+      - name: Verify Android manifest
         run: |
           node -e '
             const fs = require("fs");
-            const host = process.env.APP_HOST.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
             const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
-            const oldHost = m.host;
-            m.host = host;
-            m.iconUrl = m.iconUrl.replace(oldHost, host);
-            m.maskableIconUrl = m.maskableIconUrl.replace(oldHost, host);
-            m.fullScopeUrl = "https://" + host + "/";
-            if (Array.isArray(m.shortcuts)) {
-              m.shortcuts = m.shortcuts.map(s => ({
-                ...s,
-                url: s.url.replace(oldHost, host),
-                chosenIconUrl: s.chosenIconUrl.replace(oldHost, host),
-              }));
-            }
-            fs.writeFileSync("twa-manifest.json", JSON.stringify(m, null, 2));
-          '
-        env:
-          APP_HOST: ${{ inputs.app_host }}
 
-      - name: Install Bubblewrap CLI
+            if (m.host !== "amag-ai.onrender.com") {
+              throw new Error("Incorrect app host: " + m.host);
+            }
+
+            if (m.navigationDividerColor !== "#18181B") {
+              throw new Error("Incorrect navigationDividerColor");
+            }
+
+            console.log("Android manifest checks passed.");
+          '
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+
+      - name: Check Android SDK installation
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          test -d "$ANDROID_HOME"
+          ls "$ANDROID_HOME"
+
+      - name: Install Bubblewrap
         run: npm install -g @bubblewrap/cli
 
-      - name: Generate temporary Android release keystore
+      - name: Configure Bubblewrap
+        run: |
+          npx @bubblewrap/cli updateConfig \
+            --jdkPath="$JAVA_HOME" \
+            --androidSdkPath="$ANDROID_HOME"
+
+      - name: Check Bubblewrap configuration
+        run: npx @bubblewrap/cli doctor
+
+      - name: Generate temporary signing key
         run: |
           keytool -genkeypair -v \
             -keystore ./android.keystore \
@@ -70,48 +82,35 @@ jobs:
             -storepass amagbuild123 \
             -keypass amagbuild123 \
             -dname "CN=AMA_G AI, OU=Education, O=AMA_G AI, L=Walvis Bay, S=Erongo, C=NA"
-    
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Configure Bubblewrap SDK paths
+      - name: Generate Android project
         run: |
-          mkdir -p ~/.bubblewrap
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls -la "$ANDROID_HOME"
-          cat <<EOF > ~/.bubblewrap/config.json
-          {
-            "jdkPath": "$JAVA_HOME",
-            "androidSdkPath": "$ANDROID_HOME"
-          }
-          EOF
+          npx @bubblewrap/cli update \
+            --appVersionName="1.0.0"
 
-      - name: Update Android project
-        run: npx @bubblewrap/cli update --skipPwaValidation --appVersionName="1.0.0"
-  
-
-      - name: Build signed Android APK
+      - name: Build signed APK and App Bundle
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: amagbuild123
+          BUBBLEWRAP_KEY_PASSWORD: amagbuild123
         run: |
           npx @bubblewrap/cli build \
             --skipPwaValidation \
             --signingKeyPath=./android.keystore \
-            --signingKeyAlias=amag \
-            --signingKeyPassword=amagbuild123 \
-            --signingKeystorePassword=amagbuild123 \
-            --verbose
+            --signingKeyAlias=amag
 
-      - name: Locate APK files
+      - name: Check generated files
         run: |
+          echo "Searching for Android build files..."
           find . -type f \( -name "*.apk" -o -name "*.aab" \)
 
-      - name: Upload AMA_G AI APK artifact
+          test -f app-release-signed.apk
+
+      - name: Upload AMA_G AI Android APK
         uses: actions/upload-artifact@v4
         with:
           name: AMA_G-AI-Android-APK
           path: |
-            **/app-release-signed.apk
-            **/app-release-bundle.aab
+            app-release-signed.apk
+            app-release-bundle.aab
           if-no-files-found: error
+          retention-days: 7
