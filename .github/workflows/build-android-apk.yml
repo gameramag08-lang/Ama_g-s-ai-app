@@ -53,7 +53,8 @@ jobs:
           EOF
 
       - name: Update Android project
-        run: npx @bubblewrap/cli update --skipPwaValidation
+        run: npx @bubblewrap/cli update --skipPwaValidation --appVersionName="1.0.0"
+  
 
       - name: Build signed Android APK
         run: |
