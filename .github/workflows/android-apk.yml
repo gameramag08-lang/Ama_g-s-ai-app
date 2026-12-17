@@ -32,15 +32,8 @@ jobs:
           node -e '
             const fs = require("fs");
             const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
-
-            if (m.host !== "amag-ai.onrender.com") {
-              throw new Error("Incorrect website host: " + m.host);
-            }
-
-            if (m.navigationDividerColor !== "#18181B") {
-              throw new Error("Incorrect navigation divider colour");
-            }
-
+            if (m.host !== "amag-ai.onrender.com") throw new Error("Incorrect website host");
+            if (m.navigationDividerColor !== "#18181B") throw new Error("Incorrect navigation colour");
             console.log("AMA_G AI configuration is valid.");
           '
 
@@ -82,30 +75,25 @@ jobs:
 
       - name: Generate Android project
         run: |
-          bubblewrap update \
-            --appVersionName="1.0.0"
+          bubblewrap update --appVersionName="1.0.0"
 
       - name: Build signed Android APK
-        env:
-          BUBBLEWRAP_KEYSTORE_PASSWORD: amagbuild123
-          BUBBLEWRAP_KEY_PASSWORD: amagbuild123
         run: |
           bubblewrap build \
             --skipPwaValidation \
             --signingKeyPath="./android.keystore" \
-            --signingKeyAlias="amag"
+            --signingKeyAlias="amag" \
+            --signingKeyPassword="amagbuild123" \
+            --signingKeystorePassword="amagbuild123"
 
       - name: Collect APK
         run: |
           mkdir -p artifacts
-
           find . -type f -name "*.apk" \
             -not -path "./artifacts/*" \
             -exec cp {} artifacts/ \;
-
           echo "Generated APK files:"
           ls -lh artifacts/
-
           test -n "$(find artifacts -name '*.apk' -print -quit)"
 
       - name: Upload AMA_G AI APK
