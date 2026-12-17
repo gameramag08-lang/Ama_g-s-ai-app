@@ -1,0 +1,117 @@
+
+name: AMA_G AI - Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build AMA_G AI APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download AMA_G AI source code
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check Android configuration
+        run: |
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
+
+            if (m.host !== "amag-ai.onrender.com") {
+              throw new Error("Incorrect website host: " + m.host);
+            }
+
+            if (m.navigationDividerColor !== "#18181B") {
+              throw new Error("Incorrect navigation divider colour");
+            }
+
+            console.log("AMA_G AI configuration is valid.");
+          '
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android build packages
+        run: |
+          sdkmanager "platform-tools"
+          sdkmanager "platforms;android-35"
+          sdkmanager "build-tools;35.0.0"
+
+      - name: Install Bubblewrap
+        run: npm install -g @bubblewrap/cli
+
+      - name: Configure Bubblewrap
+        run: |
+          bubblewrap updateConfig \
+            --jdkPath="$JAVA_HOME" \
+            --androidSdkPath="$ANDROID_HOME"
+
+      - name: Check Android tools
+        run: |
+          bubblewrap doctor
+          java -version
+          sdkmanager --list_installed
+
+      - name: Create temporary signing key
+        run: |
+          keytool -genkeypair -v \
+            -keystore android.keystore \
+            -alias amag \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass amagbuild123 \
+            -keypass amagbuild123 \
+            -dname "CN=AMA_G AI, OU=Education, O=AMA_G AI, L=Walvis Bay, S=Erongo, C=NA"
+
+      - name: Generate Android project
+        run: |
+          bubblewrap update \
+            --appVersionName="1.0.0"
+
+      - name: Build signed Android APK
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: amagbuild123
+          BUBBLEWRAP_KEY_PASSWORD: amagbuild123
+        run: |
+          bubblewrap build \
+            --skipPwaValidation \
+            --signingKeyPath="./android.keystore" \
+            --signingKeyAlias="amag"
+
+      - name: Collect APK
+        run: |
+          mkdir -p artifacts
+
+          find . -type f -name "*.apk" \
+            -not -path "./artifacts/*" \
+            -exec cp {} artifacts/ \;
+
+          echo "Generated APK files:"
+          ls -lh artifacts/
+
+          test -n "$(find artifacts -name '*.apk' -print -quit)"
+
+      - name: Upload AMA_G AI APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMA_G-AI-Android-APK
+          path: artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 7
