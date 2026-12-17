@@ -70,6 +70,11 @@ jobs:
             -storepass amagbuild123 \
             -keypass amagbuild123 \
             -dname "CN=AMA_G AI, OU=Education, O=AMA_G AI, L=Walvis Bay, S=Erongo, C=NA"
+    
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Configure Bubblewrap SDK paths
         run: |
