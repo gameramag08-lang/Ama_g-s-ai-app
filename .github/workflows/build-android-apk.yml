@@ -1,3 +1,4 @@
+
 name: Build AMA_G AI Android APK
 
 on:
@@ -10,6 +11,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -50,21 +52,28 @@ jobs:
           }
           EOF
 
-      - name: Generate Android Gradle project & build APK
+      - name: Update Android project
+        run: npx @bubblewrap/cli update --skipPwaValidation
+
+      - name: Build signed Android APK
         run: |
-          npx @bubblewrap/cli update --skipPwaValidation
-          yes | npx @bubblewrap/cli build \
+          npx @bubblewrap/cli build \
             --skipPwaValidation \
             --signingKeyPath=./android.keystore \
             --signingKeyAlias=amag \
             --signingKeyPassword=amagbuild123 \
-            --signingKeystorePassword=amagbuild123
+            --signingKeystorePassword=amagbuild123 \
+            --verbose
+
+      - name: Locate APK files
+        run: |
+          find . -type f \( -name "*.apk" -o -name "*.aab" \)
 
       - name: Upload AMA_G AI APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AMA_G-AI-Android-APK
           path: |
-            app-release-signed.apk
-            app-release-bundle.aab
-          if-no-files-found: warn
+            **/app-release-signed.apk
+            **/app-release-bundle.aab
+          if-no-files-found: error
