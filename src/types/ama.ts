@@ -90,14 +90,38 @@ export interface MarkEntry {
   notes?: string;
 }
 
+export type TestQuestionType =
+  | 'multiple_choice'
+  | 'short_answer'
+  | 'problem_solving'
+  | 'essay'
+  | 'true_false';
+
 export interface TestQuestion {
   number: number;
-  type: 'multiple_choice' | 'short_answer' | 'problem_solving';
+  type: TestQuestionType;
   prompt: string;
   options?: string[];
   correctAnswer: string;
   rubricNote?: string;
   marks: number;
+}
+
+export interface CurriculumTopicItem {
+  title: string;
+  subtopics: string[];
+  learningObjectives: string[];
+  assessmentFocus: string;
+}
+
+export interface ExtractedCurriculum {
+  curriculumTitle: string;
+  detectedSubject: string;
+  detectedGradeLevel: string;
+  summary: string;
+  topics: CurriculumTopicItem[];
+  learningObjectives: string[];
+  assessmentRequirements: string[];
 }
 
 export interface Assessment {

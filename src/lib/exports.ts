@@ -132,88 +132,180 @@ export function exportMarksToPdf(params: {
 
 export function exportTestToPdf(params: {
   title: string;
+  schoolName?: string;
   subject: string;
   gradeLevel: string;
   instructions: string;
+  markingGuidelines?: string;
   durationMinutes: number;
   totalMarks: number;
   questions: TestQuestion[];
   includeAnswerKey: boolean;
+  memorandumOnly?: boolean;
 }) {
-  const {title, subject, gradeLevel, instructions, durationMinutes, totalMarks, questions, includeAnswerKey} =
-    params;
+  const {
+    title,
+    schoolName,
+    subject,
+    gradeLevel,
+    instructions,
+    markingGuidelines,
+    durationMinutes,
+    totalMarks,
+    questions,
+    includeAnswerKey,
+    memorandumOnly = false,
+  } = params;
 
   const doc = new jsPDF({unit: 'pt', format: 'a4'});
   const pageWidth = 595;
   const maxWidth = pageWidth - 80;
+  const computedTotal =
+    questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0) || totalMarks;
 
+  const headerHeight = schoolName?.trim() ? 114 : 98;
   doc.setFillColor(12, 12, 15);
-  doc.rect(0, 0, pageWidth, 96, 'F');
+  doc.rect(0, 0, pageWidth, headerHeight, 'F');
+  doc.setTextColor(255, 255, 255);
+
+  let yCursor = 28;
+  if (schoolName?.trim()) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(186, 230, 253);
+    doc.text(schoolName.trim().toUpperCase(), 40, yCursor);
+    yCursor += 20;
+  }
+
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(17);
-  doc.text(title || 'Assessment Paper', 40, 38);
+  doc.setFontSize(16);
+  const titleLabel = memorandumOnly
+    ? `${title || 'Assessment'} — MARKING MEMORANDUM`
+    : title || 'Examination Paper';
+  doc.text(titleLabel.slice(0, 72), 40, yCursor);
+  yCursor += 20;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
-  doc.setTextColor(200, 200, 210);
+  doc.setTextColor(212, 212, 216);
   doc.text(
-    `${subject}  ·  ${gradeLevel}  ·  Duration: ${durationMinutes} min  ·  Total: ${totalMarks} marks`,
+    `${subject}  ·  ${gradeLevel}  ·  Duration: ${durationMinutes} min  ·  Total Marks: ${computedTotal}`,
     40,
-    60
+    yCursor
   );
-  doc.text('Name: ____________________________     Date: ______________', 40, 80);
+  yCursor += 20;
+  if (!memorandumOnly) {
+    doc.text(
+      `Learner Name: ____________________________   Date: ______________   Mark: ____ / ${computedTotal}`,
+      40,
+      yCursor
+    );
+  } else {
+    doc.text('OFFICIAL TEACHER MARKING GUIDE & MEMORANDUM', 40, yCursor);
+  }
 
-  let y = 122;
+  let y = headerHeight + 26;
   doc.setTextColor(35, 35, 42);
-  doc.setFont('helvetica', 'italic');
+  doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
-  const instLines = doc.splitTextToSize(`Instructions: ${instructions}`, maxWidth) as string[];
+  doc.text(memorandumOnly ? 'Marking Guidelines:' : 'Examination Instructions:', 40, y);
+  y += 14;
+
+  doc.setFont('helvetica', 'normal');
+  const instBody = memorandumOnly
+    ? markingGuidelines?.trim() || 'Award full or partial marks strictly according to the solution steps below.'
+    : instructions?.trim() || 'Answer all questions clearly.';
+  const instLines = doc.splitTextToSize(instBody, maxWidth) as string[];
   doc.text(instLines, 40, y);
-  y += instLines.length * 14 + 16;
+  y += instLines.length * 14 + 10;
+
+  doc.setDrawColor(210, 210, 220);
+  doc.line(40, y, pageWidth - 40, y);
+  y += 18;
 
   questions.forEach((q) => {
     if (y > 720) {
       doc.addPage();
       y = 54;
     }
+    doc.setTextColor(20, 20, 25);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
-    const qHeader = doc.splitTextToSize(`${q.number}. ${q.prompt} (${q.marks} marks)`, maxWidth) as string[];
+    const markLabel = `[${q.marks} ${q.marks === 1 ? 'mark' : 'marks'}]`;
+    const qHeader = doc.splitTextToSize(`${q.number}. ${q.prompt}   ${markLabel}`, maxWidth) as string[];
     doc.text(qHeader, 40, y);
     y += qHeader.length * 15 + 4;
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(10);
-    if (q.options && q.options.length > 0) {
-      q.options.forEach((opt, i) => {
-        if (y > 760) {
-          doc.addPage();
-          y = 54;
+    if (!memorandumOnly) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      if (q.options && q.options.length > 0) {
+        q.options.forEach((opt, i) => {
+          if (y > 760) {
+            doc.addPage();
+            y = 54;
+          }
+          const label = String.fromCharCode(65 + i);
+          const optLines = doc.splitTextToSize(`   ${label}) ${opt}`, maxWidth - 16) as string[];
+          doc.text(optLines, 40, y);
+          y += optLines.length * 14 + 2;
+        });
+      } else {
+        const lineRows = q.type === 'essay' ? 4 : q.type === 'problem_solving' ? 3 : 2;
+        doc.setDrawColor(215, 215, 222);
+        for (let r = 0; r < lineRows; r++) {
+          if (y > 760) {
+            doc.addPage();
+            y = 54;
+          }
+          doc.line(54, y + 12, pageWidth - 44, y + 12);
+          y += 18;
         }
-        const label = String.fromCharCode(65 + i);
-        const optLines = doc.splitTextToSize(`   ${label}) ${opt}`, maxWidth - 16) as string[];
-        doc.text(optLines, 40, y);
-        y += optLines.length * 14 + 2;
-      });
-    } else {
-      y += 28;
+      }
     }
 
-    if (includeAnswerKey) {
-      doc.setTextColor(15, 118, 110);
-      const ansLines = doc.splitTextToSize(
-        `Answer: ${q.correctAnswer}${q.rubricNote ? ` — Rubric: ${q.rubricNote}` : ''}`,
-        maxWidth - 12
-      ) as string[];
+    if (includeAnswerKey || memorandumOnly) {
+      if (y > 740) {
+        doc.addPage();
+        y = 54;
+      }
+      doc.setTextColor(13, 110, 102);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      const ansLines = doc.splitTextToSize(`Answer: ${q.correctAnswer}`, maxWidth - 14) as string[];
       doc.text(ansLines, 48, y);
+      y += ansLines.length * 14 + 2;
+
+      if (q.rubricNote) {
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(65, 65, 78);
+        const rubricLines = doc.splitTextToSize(`Marking Rubric: ${q.rubricNote}`, maxWidth - 14) as string[];
+        doc.text(rubricLines, 48, y);
+        y += rubricLines.length * 14 + 2;
+      }
       doc.setTextColor(35, 35, 42);
-      y += ansLines.length * 14 + 4;
     }
     y += 10;
   });
 
-  const suffix = includeAnswerKey ? '_Teacher_Key' : '_Student_Paper';
+  if (y > 750) {
+    doc.addPage();
+    y = 54;
+  }
+  doc.setDrawColor(120, 120, 130);
+  doc.line(40, y, pageWidth - 40, y);
+  y += 18;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.setTextColor(20, 20, 25);
+  doc.text(`TOTAL MARKS: ${computedTotal}`, pageWidth - 40, y, {align: 'right'});
+
+  const suffix = memorandumOnly
+    ? '_Memorandum'
+    : includeAnswerKey
+      ? '_Teacher_Key'
+      : '_Student_Paper';
   const safeSlug = (title || 'AMA_G_Test').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 42);
   doc.save(`${safeSlug}${suffix}.pdf`);
 }

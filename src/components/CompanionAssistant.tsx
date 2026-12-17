@@ -1,5 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertCircle,
   ArrowRight,
   Bot,
   Check,
@@ -10,9 +11,9 @@ import {
   Loader2,
   MessageSquare,
   Mic,
-  MicOff,
   PhoneOff,
   Plus,
+  RefreshCw,
   Send,
   Sparkles,
   Square,
@@ -34,6 +35,7 @@ import type {
 } from '../types/ama';
 import type {TourDefinition} from '../lib/appTours';
 import {useNarrator} from '../context/NarratorContext';
+import {PcmVoiceQueue, splitCompletedSentences} from '../lib/voiceAudio';
 
 type CompanionMode = 'chat' | 'voice' | 'live';
 
@@ -106,16 +108,16 @@ const SUGGESTED_QUESTIONS: {label: string; prompt: string}[] = [
     prompt: 'Help me prepare a 45-minute interactive lesson plan and keep my school layout.',
   },
   {
-    label: 'Marking Guidance',
-    prompt: 'Give me practical tips for writing fair marking memorandums and rubrics.',
+    label: 'General Knowledge Chat',
+    prompt: 'Let us have a quick everyday chat—tell me something fascinating about music and how sound affects focus.',
   },
   {
     label: 'Classroom Activities',
     prompt: 'Suggest 3 engaging 10-minute classroom activities to boost learner participation.',
   },
   {
-    label: 'Organize Workload',
-    prompt: 'How can I organize my weekly grading, lesson prep, and test schedules cleanly?',
+    label: 'Tech & Sports Break',
+    prompt: 'Explain how modern sports analytics uses AI to improve athlete performance in simple terms.',
   },
 ];
 
@@ -191,7 +193,7 @@ function buildGreetingMessage(teacherName?: string | null): CompanionMessage {
     role: 'assistant',
     createdAtIso: new Date().toISOString(),
     source: 'chat',
-    text: `Hello ${firstName}! I am your AMA_G AI Teaching Companion. Ask me for help building tests, preparing lesson plans, creating marking rubrics, brainstorming classroom activities, or navigating any tool in AMA_G AI.`,
+    text: `Hello ${firstName}! I am AMA_G AI, your intelligent companion. Ask me anything—build exams from your curriculum, prepare lesson plans, organize marks, brainstorm classroom ideas, or chat about music, sports, science, tech, and everyday topics.`,
   };
 }
 
@@ -290,7 +292,12 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
 
   const [chatInput, setChatInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<{
+    text: string;
+    source: CompanionMessage['source'];
+  } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -303,24 +310,56 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voicePreviewReady, setVoicePreviewReady] = useState(false);
   const [voiceStatusMsg, setVoiceStatusMsg] = useState('');
+  const [micPermissionState, setMicPermissionState] = useState<
+    'prompt' | 'granted' | 'denied' | 'unavailable'
+  >('prompt');
+  const [micLevel, setMicLevel] = useState(0);
 
   // Mode 3 Live Conversation state
   const [liveSessionActive, setLiveSessionActive] = useState(false);
-  const [livePhase, setLivePhase] = useState<'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'>('idle');
+  const [autoTurnTaking, setAutoTurnTaking] = useState(true);
+  const [livePhase, setLivePhase] = useState<
+    'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking'
+  >('idle');
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveCaptionUser, setLiveCaptionUser] = useState('');
   const [liveCaptionAI, setLiveCaptionAI] = useState(
-    'Tap Start Live Conversation when you are ready. You always control when your microphone listens.'
+    'Tap Start Live Conversation for natural hands-free dialogue—you can interrupt and speak anytime.'
   );
 
-  // Audio playback & capture refs
+  // Audio playback, streaming & capture refs
+  const voiceQueueRef = useRef<PcmVoiceQueue | null>(null);
   const liveAudioRef = useRef<HTMLAudioElement | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const speechRecRef = useRef<SpeechRecognitionLike | null>(null);
+  const analyserCtxRef = useRef<AudioContext | null>(null);
+  const micPollTimerRef = useRef<number | null>(null);
   const recordedChunksRef = useRef<Blob[]>([]);
   const speechResultBufferRef = useRef<string>('');
   const liveAbortedRef = useRef<boolean>(false);
+  const turnEpochRef = useRef<number>(0);
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const finishingLiveTurnRef = useRef<boolean>(false);
+  const liveSessionActiveRef = useRef(liveSessionActive);
+  const autoTurnTakingRef = useRef(autoTurnTaking);
+  const liveMutedRef = useRef(liveMuted);
+  const modeRef = useRef(mode);
+
+  liveSessionActiveRef.current = liveSessionActive;
+  autoTurnTakingRef.current = autoTurnTaking;
+  liveMutedRef.current = liveMuted;
+  modeRef.current = mode;
+
+  if (!voiceQueueRef.current && typeof window !== 'undefined') {
+    voiceQueueRef.current = new PcmVoiceQueue();
+  }
+
+  useEffect(() => {
+    voiceQueueRef.current?.setVolume(prefs.volume);
+    voiceQueueRef.current?.setPlaybackRate(prefs.rate);
+  }, [prefs.volume, prefs.rate]);
 
   const activeClass = useMemo(
     () => classes.find((c) => c.id === selectedClassId) || classes[0] || null,
@@ -331,7 +370,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
     const classPart = activeClass
       ? `Active class: ${activeClass.name} (${activeClass.subject}, ${activeClass.gradeLevel}).`
       : 'No class selected yet.';
-    return `${classPart} Total classes: ${classes.length}, learners: ${learners.length}, saved tests/sheets: ${assessments.length}, saved AI notes: ${aiNotes.length}. Teacher name: ${teacherName || 'Educator'}.`;
+    return `${classPart} Total classes: ${classes.length}, learners: ${learners.length}, saved tests/sheets: ${assessments.length}, saved AI notes: ${aiNotes.length}. User name: ${teacherName || 'Educator'}.`;
   }, [activeClass, classes.length, learners.length, assessments.length, aiNotes.length, teacherName]);
 
   useEffect(() => {
@@ -347,9 +386,19 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
     if (chatScrollRef.current) {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
-  }, [messages, sending]);
+  }, [messages, sending, streamingMsgId]);
 
   const cleanupMediaCapture = useCallback(() => {
+    if (micPollTimerRef.current !== null) {
+      window.clearInterval(micPollTimerRef.current);
+      micPollTimerRef.current = null;
+    }
+    setMicLevel(0);
+    if (analyserCtxRef.current && analyserCtxRef.current.state !== 'closed') {
+      void analyserCtxRef.current.close().catch(() => {});
+    }
+    analyserCtxRef.current = null;
+
     if (speechRecRef.current) {
       try {
         speechRecRef.current.onresult = null;
@@ -376,6 +425,12 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
   }, []);
 
   const stopLiveAudioPlayback = useCallback(() => {
+    turnEpochRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
+    }
+    voiceQueueRef.current?.resetForNewTurn();
     if (liveAudioRef.current) {
       try {
         liveAudioRef.current.pause();
@@ -397,8 +452,10 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
   useEffect(() => {
     return () => {
       liveAbortedRef.current = true;
+      chatAbortRef.current?.abort();
       cleanupMediaCapture();
       stopLiveAudioPlayback();
+      voiceQueueRef.current?.dispose();
     };
   }, [cleanupMediaCapture, stopLiveAudioPlayback]);
 
@@ -434,6 +491,123 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
     return (data.transcript || '').trim();
   };
 
+  // Stream a single sentence over /api/ai/narrate-stream into the gapless PCM AudioContext queue
+  const streamSentenceSpeech = async (
+    sentence: string,
+    token: string,
+    epoch: number,
+    onAudioStart?: () => void
+  ): Promise<void> => {
+    if (!sentence.trim() || turnEpochRef.current !== epoch || liveAbortedRef.current) return;
+
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
+
+    try {
+      const res = await fetch('/api/ai/narrate-stream', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          text: sentence.slice(0, 1200),
+          voice: prefs.aiVoice || 'Kore',
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok || !res.body) {
+        throw new Error('Streaming TTS unavailable');
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuf = '';
+      let startedNotified = false;
+
+      while (true) {
+        if (turnEpochRef.current !== epoch || liveAbortedRef.current) {
+          controller.abort();
+          return;
+        }
+        const {done, value} = await reader.read();
+        if (done) break;
+        sseBuf += decoder.decode(value, {stream: true});
+        const events = sseBuf.split('\n\n');
+        sseBuf = events.pop() || '';
+        for (const ev of events) {
+          const line = ev
+            .split('\n')
+            .find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          const payloadStr = line.slice(5).trim();
+          if (!payloadStr) continue;
+          try {
+            const payload = JSON.parse(payloadStr) as {
+              type?: string;
+              chunk?: string;
+            };
+            if (payload.type === 'audio' && payload.chunk) {
+              if (!startedNotified) {
+                startedNotified = true;
+                onAudioStart?.();
+              }
+              voiceQueueRef.current?.enqueuePcmBase64(payload.chunk);
+            }
+          } catch {
+            // Skip malformed SSE line
+          }
+        }
+      }
+    } catch (err) {
+      if ((err as {name?: string})?.name === 'AbortError' || turnEpochRef.current !== epoch) {
+        return;
+      }
+      // Graceful fallback to unary WAV endpoint if streaming speech errors
+      try {
+        const wavRes = await fetch('/api/ai/narrate', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            text: sentence.slice(0, 1200),
+            voice: prefs.aiVoice || 'Kore',
+          }),
+          signal: controller.signal,
+        });
+        if (wavRes.ok) {
+          const wavData = (await wavRes.json()) as {audioBase64?: string; mimeType?: string};
+          if (wavData.audioBase64 && turnEpochRef.current === epoch && !liveAbortedRef.current) {
+            onAudioStart?.();
+            const audio = new Audio(`data:${wavData.mimeType || 'audio/wav'};base64,${wavData.audioBase64}`);
+            audio.volume = Math.max(0, Math.min(1, prefs.volume));
+            audio.playbackRate = Math.max(0.75, Math.min(1.4, prefs.rate));
+            liveAudioRef.current = audio;
+            await new Promise<void>((resolve) => {
+              audio.onended = () => resolve();
+              audio.onerror = () => resolve();
+              audio.onpause = () => resolve();
+              audio.play().catch(() => resolve());
+            });
+          }
+        }
+      } catch {
+        // Ignore fallback failure so live captions still continue smoothly
+      }
+    }
+  };
+
+  const handleStopGenerating = () => {
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    stopLiveAudioPlayback();
+    setSending(false);
+    setStreamingMsgId(null);
+  };
+
   const sendMessageToCompanion = async (
     userText: string,
     source: CompanionMessage['source']
@@ -441,6 +615,11 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
     const clean = userText.trim();
     if (!clean) return null;
     setErrorMsg('');
+    setLastFailedPrompt(null);
+
+    if (source === 'live' || source === 'voice') {
+      voiceQueueRef.current?.unlock();
+    }
 
     const userMsg: CompanionMessage = {
       id: makeMessageId(),
@@ -451,7 +630,6 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
     };
 
     const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
 
     if (!isOnline) {
       const offlineMsg: CompanionMessage = {
@@ -461,51 +639,251 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
         createdAtIso: new Date().toISOString(),
         source,
       };
-      setMessages((prev) => [...prev, offlineMsg]);
+      setMessages([...nextHistory, offlineMsg]);
       return offlineMsg;
     }
 
+    const assistantMsgId = makeMessageId();
+    const initialAssistantMsg: CompanionMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      text: '',
+      createdAtIso: new Date().toISOString(),
+      source,
+    };
+
+    setMessages([...nextHistory, initialAssistantMsg]);
     setSending(true);
+    setStreamingMsgId(assistantMsgId);
+
+    const chatAbort = new AbortController();
+    chatAbortRef.current = chatAbort;
+
+    const shouldStreamVoice =
+      (source === 'live' && !liveMutedRef.current) ||
+      (source === 'voice' && prefs.enabled && !prefs.muted);
+
+    let speechEpoch = turnEpochRef.current;
+    if (shouldStreamVoice) {
+      stopLiveAudioPlayback();
+      speechEpoch = turnEpochRef.current;
+      voiceQueueRef.current?.resetForNewTurn();
+    }
+
+    let sentenceBuffer = '';
+    const ttsQueue: string[] = [];
+    let ttsWorkerPromise: Promise<void> | null = null;
+    let audioStarted = false;
+
+    const enqueueSpeechSegment = (segment: string, token: string) => {
+      const trimmed = segment.trim();
+      if (!trimmed || !shouldStreamVoice || turnEpochRef.current !== speechEpoch || liveAbortedRef.current) {
+        return;
+      }
+      ttsQueue.push(trimmed);
+      if (!ttsWorkerPromise) {
+        ttsWorkerPromise = (async () => {
+          while (ttsQueue.length > 0) {
+            if (turnEpochRef.current !== speechEpoch || liveAbortedRef.current) {
+              ttsQueue.length = 0;
+              break;
+            }
+            const nextSentence = ttsQueue.shift()!;
+            await streamSentenceSpeech(nextSentence, token, speechEpoch, () => {
+              if (!audioStarted) {
+                audioStarted = true;
+                if (source === 'live' && !liveAbortedRef.current) {
+                  setLivePhase('speaking');
+                }
+              }
+            });
+          }
+        })();
+      }
+    };
+
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/ai/companion-chat', {
+      const apiMode =
+        source === 'voice'
+          ? 'voice'
+          : source === 'live'
+            ? 'live'
+            : source === 'coach'
+              ? 'coach'
+              : 'chat';
+
+      const res = await fetch('/api/ai/companion-chat-stream', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          mode: source === 'voice' ? 'voice' : source === 'live' ? 'live' : source === 'coach' ? 'coach' : 'chat',
+          mode: apiMode,
           classroomContext,
-          messages: nextHistory.slice(-14).map((m) => ({role: m.role, text: m.text})),
+          messages: nextHistory.slice(-20).map((m) => ({role: m.role, text: m.text})),
         }),
+        signal: chatAbort.signal,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'AMA_G AI Assistant could not reply right now.');
+
+      if (!res.ok || !res.body) {
+        // Fallback to unary endpoint if streaming unavailable
+        const fallbackRes = await fetch('/api/ai/companion-chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            mode: apiMode,
+            classroomContext,
+            messages: nextHistory.slice(-20).map((m) => ({role: m.role, text: m.text})),
+          }),
+          signal: chatAbort.signal,
+        });
+        const fallbackData = await fallbackRes.json();
+        if (!fallbackRes.ok) {
+          throw new Error(fallbackData.error || 'AMA_G AI Assistant could not reply right now.');
+        }
+        const navAction = mapApiAction(fallbackData);
+        const finalMsg: CompanionMessage = {
+          ...initialAssistantMsg,
+          text: fallbackData.reply || 'How else can I assist you today?',
+          navigationAction: navAction,
+        };
+        setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? finalMsg : m)));
+        if (source === 'live') setLiveCaptionAI(finalMsg.text);
+        if (shouldStreamVoice) {
+          enqueueSpeechSegment(finalMsg.text, token);
+          await ttsWorkerPromise;
+          await voiceQueueRef.current?.waitUntilDrained();
+        }
+        return finalMsg;
       }
 
-      const navAction = mapApiAction(data);
-      const replyMsg: CompanionMessage = {
-        id: makeMessageId(),
-        role: 'assistant',
-        text: data.reply || 'How else can I assist with your teaching today?',
-        createdAtIso: new Date().toISOString(),
-        source,
-        navigationAction: navAction,
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let sseBuffer = '';
+      let accumulatedText = '';
+      let finalReplyText = '';
+      let finalAction: CompanionNavAction | undefined;
+
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, {stream: true});
+        const blocks = sseBuffer.split('\n\n');
+        sseBuffer = blocks.pop() || '';
+
+        for (const block of blocks) {
+          const line = block
+            .split('\n')
+            .find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+
+          const eventData = JSON.parse(jsonStr) as {
+            type?: 'delta' | 'done' | 'error';
+            text?: string;
+            reply?: string;
+            error?: string;
+            navigationAction?: {
+              tab?: string;
+              label?: string;
+              reason?: string;
+              testFocus?: string;
+              assistantFocus?: {category?: string};
+              tourId?: string;
+            } | null;
+          };
+
+          if (eventData.type === 'error') {
+            throw new Error(eventData.error || 'Connection interrupted during response.');
+          }
+
+          if (eventData.type === 'delta' && eventData.text) {
+            accumulatedText += eventData.text;
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantMsgId ? {...m, text: accumulatedText} : m))
+            );
+            if (source === 'live') {
+              setLiveCaptionAI(accumulatedText);
+            }
+            if (shouldStreamVoice) {
+              sentenceBuffer += eventData.text;
+              const {sentences, remainder} = splitCompletedSentences(sentenceBuffer);
+              sentenceBuffer = remainder;
+              for (const s of sentences) {
+                enqueueSpeechSegment(s, token);
+              }
+            }
+          }
+
+          if (eventData.type === 'done') {
+            finalReplyText = (eventData.reply || accumulatedText).trim();
+            if (eventData.navigationAction?.tab) {
+              finalAction = mapApiAction({
+                navigateToTab: eventData.navigationAction.tab,
+                testFocus: eventData.navigationAction.testFocus,
+                assistantCategory: eventData.navigationAction.assistantFocus?.category,
+                navigationLabel: eventData.navigationAction.label,
+                navigationReason: eventData.navigationAction.reason,
+                tourId: eventData.navigationAction.tourId,
+              });
+            }
+          }
+        }
+      }
+
+      const resolvedText =
+        finalReplyText || accumulatedText.trim() || 'How else can I assist you today?';
+      const completedMsg: CompanionMessage = {
+        ...initialAssistantMsg,
+        text: resolvedText,
+        navigationAction: finalAction,
       };
-      setMessages((prev) => [...prev, replyMsg]);
+      setMessages((prev) => prev.map((m) => (m.id === assistantMsgId ? completedMsg : m)));
 
-      if (source === 'voice' && prefs.enabled && !prefs.muted) {
-        speak(replyMsg.text, 'AMA_G AI Assistant Reply', false);
+      if (source === 'live') {
+        setLiveCaptionAI(resolvedText);
       }
 
-      return replyMsg;
+      if (shouldStreamVoice) {
+        if (sentenceBuffer.trim()) {
+          enqueueSpeechSegment(sentenceBuffer.trim(), token);
+        }
+        if (ttsWorkerPromise) {
+          await ttsWorkerPromise;
+        }
+        await voiceQueueRef.current?.waitUntilDrained();
+      }
+
+      return completedMsg;
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to contact AMA_G AI Assistant.');
+      if ((err as {name?: string})?.name === 'AbortError') {
+        setMessages((prev) =>
+          prev
+            .map((m) =>
+              m.id === assistantMsgId
+                ? {...m, text: m.text.trim() ? `${m.text.trim()} (stopped)` : ''}
+                : m
+            )
+            .filter((m) => m.id !== assistantMsgId || m.text.length > 0)
+        );
+        return null;
+      }
+      setMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to reach AMA_G AI right now. Please try again.'
+      );
+      setLastFailedPrompt({text: clean, source});
       return null;
     } finally {
+      chatAbortRef.current = null;
       setSending(false);
+      setStreamingMsgId(null);
     }
   };
 
@@ -518,12 +896,17 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
   };
 
   const handleNewConversation = () => {
+    handleStopGenerating();
     setMessages([buildGreetingMessage(teacherName)]);
     setErrorMsg('');
+    setLastFailedPrompt(null);
   };
 
   const handleClearConversation = () => {
+    handleStopGenerating();
     setMessages([buildGreetingMessage(teacherName)]);
+    setErrorMsg('');
+    setLastFailedPrompt(null);
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(getHistoryStorageKey(userId));
     }
@@ -549,19 +932,30 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
     }
   };
 
-  // --- Shared Mic Start Helper (Mode 2 & Mode 3) ---
-  const beginMicRecording = async (onLiveInterim?: (txt: string) => void): Promise<boolean> => {
+  // --- Shared Mic Start Helper with Web Audio Level Metering & Auto Silence VAD ---
+  const beginMicRecording = async (
+    onLiveInterim?: (txt: string) => void,
+    options?: {enableAutoTurn?: boolean; onSilenceDetected?: () => void}
+  ): Promise<boolean> => {
     setErrorMsg('');
     setVoiceStatusMsg('');
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setMicPermissionState('unavailable');
       setVoiceStatusMsg(
-        'Microphone recording is not available in this browser or context. You can type your message directly below.'
+        'Microphone recording is not supported in this browser or context. You can type your message directly below.'
       );
       return false;
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      setMicPermissionState('granted');
       mediaStreamRef.current = stream;
       recordedChunksRef.current = [];
       speechResultBufferRef.current = '';
@@ -573,7 +967,56 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
         }
       };
       mediaRecorderRef.current = recorder;
-      recorder.start(250);
+      recorder.start(220);
+
+      // Web Audio volume meter + smooth silence detection for hands-free turn-taking
+      let speechDetected = false;
+      let lastSpeechTs = Date.now();
+      let silenceFired = false;
+
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as {webkitAudioContext: typeof AudioContext}).webkitAudioContext;
+        const meterCtx = new AudioCtx();
+        analyserCtxRef.current = meterCtx;
+        const src = meterCtx.createMediaStreamSource(stream);
+        const analyser = meterCtx.createAnalyser();
+        analyser.fftSize = 512;
+        src.connect(analyser);
+        const dataArr = new Uint8Array(analyser.fftSize);
+
+        micPollTimerRef.current = window.setInterval(() => {
+          analyser.getByteTimeDomainData(dataArr);
+          let sumSq = 0;
+          for (let i = 0; i < dataArr.length; i++) {
+            const norm = (dataArr[i] - 128) / 128;
+            sumSq += norm * norm;
+          }
+          const rms = Math.sqrt(sumSq / dataArr.length);
+          const scaled = Math.min(1, rms * 5.5);
+          setMicLevel(scaled);
+
+          const hasWords = speechResultBufferRef.current.trim().length >= 2;
+          if (rms > 0.032 || hasWords) {
+            speechDetected = true;
+            lastSpeechTs = Date.now();
+          }
+
+          if (
+            options?.enableAutoTurn &&
+            options.onSilenceDetected &&
+            speechDetected &&
+            !silenceFired &&
+            Date.now() - lastSpeechTs > 1450
+          ) {
+            silenceFired = true;
+            options.onSilenceDetected();
+          }
+        }, 90);
+      } catch {
+        // Metering optional if browser blocks extra AudioContext
+      }
 
       const SpeechCtor = getSpeechRecognitionCtor();
       if (SpeechCtor) {
@@ -595,12 +1038,16 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
             }
             const combined = (finalText + interimText).trim();
             speechResultBufferRef.current = combined;
+            if (combined.length > 0) {
+              speechDetected = true;
+              lastSpeechTs = Date.now();
+            }
             if (onLiveInterim && combined) {
               onLiveInterim(combined);
             }
           };
           rec.onerror = () => {
-            // Silent fallback to MediaRecorder audio transcription on stop
+            // Silent fallback to MediaRecorder Gemini transcription on stop
           };
           rec.start();
           speechRecRef.current = rec;
@@ -611,11 +1058,24 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
 
       return true;
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? `Microphone permission was denied or unavailable (${err.message}). Please allow microphone access or type your message below.`
-          : 'Microphone permission denied. Please allow microphone access or type directly.';
-      setVoiceStatusMsg(msg);
+      const errName = (err as {name?: string})?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setMicPermissionState('denied');
+        setVoiceStatusMsg(
+          'Microphone permission is blocked. Click the lock/site-settings icon in your browser address bar to allow microphone access, then try again.'
+        );
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setMicPermissionState('unavailable');
+        setVoiceStatusMsg(
+          'No microphone device was detected. Connect a microphone or type your message below.'
+        );
+      } else {
+        const msg =
+          err instanceof Error
+            ? `Could not access microphone (${err.message}). Check permissions or type your message below.`
+            : 'Microphone unavailable. Check browser permissions or type directly below.';
+        setVoiceStatusMsg(msg);
+      }
       return false;
     }
   };
@@ -664,6 +1124,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
 
   // --- Mode 2: Voice to Chat handlers ---
   const handleStartVoiceToChat = async () => {
+    voiceQueueRef.current?.unlock();
     setVoicePreviewReady(false);
     setVoiceTranscript('');
     const ok = await beginMicRecording((interim) => {
@@ -705,125 +1166,131 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
   };
 
   // --- Mode 3: Live Back-and-Forth Talking handlers ---
-  const speakLiveResponse = async (text: string) => {
-    stopLiveAudioPlayback();
-    if (liveMuted || liveAbortedRef.current) {
-      setLivePhase('idle');
-      return;
-    }
-
-    setLivePhase('speaking');
-    try {
-      const token = await getIdToken();
-      const res = await fetch('/api/ai/narrate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+  const beginLiveListeningTurn = useCallback(async () => {
+    if (liveAbortedRef.current) return;
+    cleanupMediaCapture();
+    setLiveCaptionUser('');
+    const ok = await beginMicRecording(
+      (interim) => setLiveCaptionUser(interim),
+      {
+        enableAutoTurn: autoTurnTakingRef.current,
+        onSilenceDetected: () => {
+          void handleFinishLiveTurnRef.current?.();
         },
-        body: JSON.stringify({
-          text: text.slice(0, 950),
-          voice: prefs.aiVoice || 'Kore',
-        }),
-      });
-      if (!res.ok) {
-        throw new Error('TTS unavailable');
       }
-      const data = (await res.json()) as {audioBase64?: string; mimeType?: string};
-      if (!data.audioBase64 || liveAbortedRef.current) {
-        setLivePhase('idle');
+    );
+    if (ok && !liveAbortedRef.current) {
+      setLivePhase('listening');
+    } else {
+      setLivePhase('idle');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleanupMediaCapture]);
+
+  const handleFinishLiveTurn = async () => {
+    if (finishingLiveTurnRef.current) return;
+    finishingLiveTurnRef.current = true;
+    try {
+      setLivePhase('transcribing');
+      let spoken = '';
+      try {
+        spoken = await finishMicRecordingAndTranscribe();
+      } catch (err) {
+        setVoiceStatusMsg(err instanceof Error ? err.message : 'Could not transcribe audio.');
+      }
+
+      if (!spoken || liveAbortedRef.current) {
+        if (!liveAbortedRef.current) {
+          setLivePhase('idle');
+          setLiveCaptionAI('I did not catch that clearly. Tap Speak Now whenever you want to try again.');
+        }
         return;
       }
 
-      const audio = new Audio(`data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`);
-      audio.volume = Math.max(0, Math.min(1, prefs.volume));
-      audio.playbackRate = Math.max(0.7, Math.min(1.5, prefs.rate));
-      liveAudioRef.current = audio;
+      setLiveCaptionUser(spoken);
+      setLivePhase('thinking');
+      setLiveCaptionAI('Thinking...');
+      const reply = await sendMessageToCompanion(spoken, 'live');
+      if (reply && !liveAbortedRef.current) {
+        setLiveCaptionAI(reply.text);
+      }
 
-      await new Promise<void>((resolve) => {
-        audio.onended = () => resolve();
-        audio.onerror = () => resolve();
-        audio.onpause = () => resolve();
-        audio.play().catch(() => resolve());
-      });
-    } catch {
-      // Safe fallback to caption only if TTS unavailable
-    } finally {
-      if (!liveAbortedRef.current) {
+      if (
+        !liveAbortedRef.current &&
+        liveSessionActiveRef.current &&
+        autoTurnTakingRef.current &&
+        modeRef.current === 'live' &&
+        reply
+      ) {
+        window.setTimeout(() => {
+          if (
+            !liveAbortedRef.current &&
+            liveSessionActiveRef.current &&
+            autoTurnTakingRef.current &&
+            modeRef.current === 'live'
+          ) {
+            void beginLiveListeningTurn();
+          } else {
+            setLivePhase('idle');
+          }
+        }, 280);
+      } else if (!liveAbortedRef.current) {
         setLivePhase('idle');
       }
+    } finally {
+      finishingLiveTurnRef.current = false;
     }
   };
 
+  const handleFinishLiveTurnRef = useRef(handleFinishLiveTurn);
+  handleFinishLiveTurnRef.current = handleFinishLiveTurn;
+
   const handleStartLiveConversation = async () => {
+    voiceQueueRef.current?.unlock();
     liveAbortedRef.current = false;
     stopLiveAudioPlayback();
     setLiveSessionActive(true);
     setLiveCaptionUser('');
-    setLiveCaptionAI('Listening... Speak your question, then tap Send Turn when done.');
-    const ok = await beginMicRecording((interim) => {
-      setLiveCaptionUser(interim);
-    });
-    if (ok) {
-      setLivePhase('listening');
-    } else {
-      setLivePhase('idle');
-    }
-  };
-
-  const handleFinishLiveTurn = async () => {
-    setLivePhase('transcribing');
-    let spoken = '';
-    try {
-      spoken = await finishMicRecordingAndTranscribe();
-    } catch (err) {
-      setVoiceStatusMsg(err instanceof Error ? err.message : 'Could not transcribe audio.');
-    }
-
-    if (!spoken) {
-      setLivePhase('idle');
-      setLiveCaptionAI('I did not catch that clearly. Tap Speak Now whenever you want to try again.');
-      return;
-    }
-
-    setLiveCaptionUser(spoken);
-    setLivePhase('thinking');
-    const reply = await sendMessageToCompanion(spoken, 'live');
-    if (reply && !liveAbortedRef.current) {
-      setLiveCaptionAI(reply.text);
-      await speakLiveResponse(reply.text);
-    } else {
-      setLivePhase('idle');
-    }
+    setLiveCaptionAI(
+      autoTurnTaking
+        ? 'Listening... Speak naturally and pause when done, or tap Send Spoken Question.'
+        : 'Listening... Speak your question, then tap Send Spoken Question.'
+    );
+    await beginLiveListeningTurn();
   };
 
   const handleInterruptLiveAI = async () => {
+    voiceQueueRef.current?.unlock();
+    chatAbortRef.current?.abort();
     stopLiveAudioPlayback();
-    setLiveCaptionAI('Stopped speaking. Listening to you now...');
+    finishingLiveTurnRef.current = false;
+    setSending(false);
+    setStreamingMsgId(null);
+    setLiveCaptionAI('Stopped speaking — listening to you now...');
     setLiveCaptionUser('');
-    const ok = await beginMicRecording((interim) => {
-      setLiveCaptionUser(interim);
-    });
-    if (ok) {
-      setLivePhase('listening');
-    } else {
-      setLivePhase('idle');
-    }
+    await beginLiveListeningTurn();
   };
 
   const handleEndLiveConversation = () => {
     liveAbortedRef.current = true;
+    chatAbortRef.current?.abort();
     cleanupMediaCapture();
     stopLiveAudioPlayback();
+    finishingLiveTurnRef.current = false;
+    setSending(false);
+    setStreamingMsgId(null);
     setLiveSessionActive(false);
     setLivePhase('idle');
-    setLiveCaptionAI('Live conversation ended. You can start again or switch to AI Chat anytime.');
+    setLiveCaptionAI('Live conversation ended. You can start again or continue in AI Chat anytime—your conversation memory is saved.');
   };
 
   const activeCoachPrompt = COACH_PROMPTS[coachIndex % COACH_PROMPTS.length];
 
   const isWaveActive =
-    isRecording || livePhase === 'listening' || livePhase === 'speaking' || sending;
+    isRecording ||
+    livePhase === 'listening' ||
+    livePhase === 'speaking' ||
+    sending;
 
   return (
     <div className="space-y-6">
@@ -951,8 +1418,21 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
       )}
 
       {errorMsg && (
-        <div className="rounded-2xl border border-red-500/35 bg-red-950/35 px-4 py-3 text-xs sm:text-sm text-red-200">
-          {errorMsg}
+        <div className="rounded-2xl border border-red-500/35 bg-red-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-red-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          {lastFailedPrompt && isOnline && !sending && (
+            <button
+              type="button"
+              onClick={() => void sendMessageToCompanion(lastFailedPrompt.text, lastFailedPrompt.source)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-red-300/40 bg-red-900/50 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-800/60 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -978,8 +1458,17 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
               </div>
 
               {voiceStatusMsg && (
-                <div className="rounded-xl border border-zinc-700 bg-black/55 px-4 py-3 text-xs text-zinc-200">
-                  {voiceStatusMsg}
+                <div className="rounded-xl border border-amber-400/35 bg-amber-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
+                  <span>{voiceStatusMsg}</span>
+                  {micPermissionState === 'denied' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleStartVoiceToChat()}
+                      className="rounded-lg border border-amber-300/40 bg-amber-900/50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      Retry Mic
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1005,9 +1494,21 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                   </button>
                 )}
 
+                {isRecording && (
+                  <div className="flex items-center gap-1 h-7 px-2.5 rounded-xl border border-emerald-400/35 bg-emerald-950/30">
+                    {[0.4, 0.8, 1, 0.7, 0.5].map((h, i) => (
+                      <span
+                        key={i}
+                        style={{height: `${Math.max(5, Math.round(h * (8 + micLevel * 18)))}px`}}
+                        className="w-1 rounded-full bg-emerald-400 transition-all duration-75"
+                      />
+                    ))}
+                  </div>
+                )}
+
                 {prefs.enabled && !prefs.muted && (
                   <span className="text-xs text-sky-300">
-                    Narration enabled: AMA_G AI will read responses aloud.
+                    Natural Voice Playback Ready
                   </span>
                 )}
               </div>
@@ -1058,44 +1559,98 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                 <div>
                   <h2 className="text-lg font-bold text-white">Live Back-and-Forth Talking</h2>
                   <p className="text-xs text-zinc-400">
-                    Conversational AI voice dialogue. You control when the microphone listens, and can interrupt AMA_G AI at any moment.
+                    Low-latency natural voice dialogue. Speak smoothly, interrupt AMA_G AI anytime, and keep shared chat context.
                   </p>
                 </div>
-                <span className="inline-flex items-center gap-2 rounded-xl border border-sky-400/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-200">
-                  {livePhase === 'listening' && 'Listening to Teacher...'}
-                  {livePhase === 'transcribing' && 'Processing Speech...'}
-                  {livePhase === 'thinking' && 'Preparing Answer...'}
-                  {livePhase === 'speaking' && 'AMA_G AI Speaking...'}
-                  {livePhase === 'idle' && (liveSessionActive ? 'Ready for Next Turn' : 'Standby')}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold ${
+                      livePhase === 'listening'
+                        ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                        : livePhase === 'speaking'
+                          ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                          : livePhase === 'thinking' || livePhase === 'transcribing'
+                            ? 'border-amber-400/45 bg-amber-500/15 text-amber-200'
+                            : 'border-zinc-700 bg-zinc-900/80 text-zinc-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        livePhase === 'listening'
+                          ? 'bg-emerald-400 animate-pulse'
+                          : livePhase === 'speaking'
+                            ? 'bg-sky-400 animate-pulse'
+                            : livePhase === 'thinking' || livePhase === 'transcribing'
+                              ? 'bg-amber-400 animate-ping'
+                              : 'bg-zinc-500'
+                      }`}
+                    />
+                    {livePhase === 'listening' && 'Listening to You...'}
+                    {livePhase === 'transcribing' && 'Processing Speech...'}
+                    {livePhase === 'thinking' && 'Thinking...'}
+                    {livePhase === 'speaking' && 'AMA_G AI Speaking...'}
+                    {livePhase === 'idle' && (liveSessionActive ? 'Ready for Next Turn' : 'Standby')}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setAutoTurnTaking((v) => !v)}
+                    title="Automatically send when you pause speaking and resume listening after AMA_G AI finishes"
+                    className={`rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                      autoTurnTaking
+                        ? 'border-sky-400/45 bg-sky-500/15 text-sky-200'
+                        : 'border-zinc-700 bg-zinc-900 text-zinc-400'
+                    }`}
+                  >
+                    {autoTurnTaking ? 'Hands-Free: On' : 'Manual Turns'}
+                  </button>
+                </div>
               </div>
 
               {voiceStatusMsg && (
-                <div className="rounded-xl border border-zinc-700 bg-black/55 px-4 py-3 text-xs text-zinc-200">
-                  {voiceStatusMsg}
+                <div className="rounded-xl border border-amber-400/35 bg-amber-950/35 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
+                  <span>{voiceStatusMsg}</span>
+                  {micPermissionState === 'denied' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleStartLiveConversation()}
+                      className="rounded-lg border border-amber-300/40 bg-amber-900/50 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      Retry Mic
+                    </button>
+                  )}
                 </div>
               )}
 
-              {/* Live Captions Display */}
+              {/* Live Captions & Dynamic Mic Waveform Display */}
               <div className="rounded-2xl border border-zinc-800 bg-black/70 p-5 space-y-4">
                 <div className="flex items-center justify-center py-2">
-                  <div className="flex items-center gap-1.5 h-10">
-                    {[0.4, 0.75, 1, 0.6, 0.9, 1, 0.7, 0.85, 0.45].map((h, i) => (
-                      <span
-                        key={i}
-                        style={{
-                          height: `${Math.round(h * 34)}px`,
-                          animationDelay: `${i * 80}ms`,
-                          animationPlayState:
-                            livePhase === 'listening' || livePhase === 'speaking' ? 'running' : 'paused',
-                        }}
-                        className={`w-1.5 rounded-full transition-colors ${
-                          livePhase === 'listening' || livePhase === 'speaking'
-                            ? 'bg-sky-400 animate-voice-wave'
-                            : 'bg-zinc-700'
-                        }`}
-                      />
-                    ))}
+                  <div className="flex items-center gap-1.5 h-11">
+                    {[0.35, 0.7, 1, 0.6, 0.9, 1, 0.65, 0.85, 0.4].map((h, i) => {
+                      const activeHeight =
+                        livePhase === 'listening'
+                          ? Math.max(8, Math.round(h * (14 + micLevel * 28)))
+                          : Math.round(h * 34);
+                      return (
+                        <span
+                          key={i}
+                          style={{
+                            height: `${activeHeight}px`,
+                            animationDelay: `${i * 75}ms`,
+                            animationPlayState: livePhase === 'speaking' ? 'running' : 'paused',
+                          }}
+                          className={`w-1.5 rounded-full transition-all duration-100 ${
+                            livePhase === 'listening'
+                              ? 'bg-emerald-400'
+                              : livePhase === 'speaking'
+                                ? 'bg-sky-400 animate-voice-wave'
+                                : livePhase === 'thinking'
+                                  ? 'bg-amber-400/70'
+                                  : 'bg-zinc-700'
+                          }`}
+                        />
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -1108,7 +1663,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                   )}
                   <div className="rounded-xl border border-sky-400/25 bg-sky-950/20 p-3.5">
                     <p className="text-[11px] font-semibold text-sky-300 mb-1">AMA_G AI Companion (Live Captions)</p>
-                    <p className="text-sm text-zinc-100 leading-relaxed">{liveCaptionAI}</p>
+                    <p className="text-sm text-zinc-100 leading-relaxed whitespace-pre-wrap">{liveCaptionAI}</p>
                   </div>
                 </div>
               </div>
@@ -1124,7 +1679,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                     <Send className="w-4 h-4" />
                     Send Spoken Question
                   </button>
-                ) : livePhase === 'speaking' ? (
+                ) : livePhase === 'speaking' || livePhase === 'thinking' ? (
                   <button
                     type="button"
                     onClick={() => void handleInterruptLiveAI()}
@@ -1136,7 +1691,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={livePhase === 'transcribing' || livePhase === 'thinking'}
+                    disabled={livePhase === 'transcribing'}
                     onClick={() => void handleStartLiveConversation()}
                     className="silver-cta inline-flex items-center gap-2 rounded-xl px-5 py-3 text-xs sm:text-sm font-semibold min-h-[46px] cursor-pointer disabled:opacity-50"
                   >
@@ -1171,7 +1726,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
               </div>
 
               <p className="text-[11px] text-zinc-500 leading-relaxed">
-                Privacy &amp; Browser Notice: AMA_G AI never secretly listens—microphone capture only runs while you actively press Speak. Where continuous full-duplex audio streaming is unsupported by standard web browsers, AMA_G AI provides responsive turn-based live speech with an instant Interrupt button.
+                Tip: With Hands-Free enabled, speak normally and pause briefly—AMA_G AI streams its answer immediately sentence-by-sentence, and listens automatically for your reply. Tap Interrupt AI anytime to cut in.
               </p>
             </section>
           )}
@@ -1227,6 +1782,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
             >
               {messages.map((msg) => {
                 const isUser = msg.role === 'user';
+                const isStreamingHere = streamingMsgId === msg.id;
                 return (
                   <div
                     key={msg.id}
@@ -1249,7 +1805,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                                 : 'You'
                             : 'AMA_G AI Companion'}
                         </span>
-                        {!isUser && (
+                        {!isUser && msg.text && !isStreamingHere && (
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
@@ -1281,9 +1837,21 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                         )}
                       </div>
 
-                      <p className="whitespace-pre-wrap">{msg.text}</p>
+                      {msg.text ? (
+                        <p className="whitespace-pre-wrap">
+                          {msg.text}
+                          {isStreamingHere && (
+                            <span className="inline-block w-1.5 h-4 ml-1 bg-sky-400 align-middle animate-pulse rounded-sm" />
+                          )}
+                        </p>
+                      ) : (
+                        <div className="flex items-center gap-2 text-sky-300 text-xs">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Thinking...</span>
+                        </div>
+                      )}
 
-                      {!isUser && msg.navigationAction && (
+                      {!isUser && !isStreamingHere && msg.navigationAction && (
                         <div className="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-zinc-400">
                             {msg.navigationAction.reason}
@@ -1302,15 +1870,6 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                   </div>
                 );
               })}
-
-              {sending && (
-                <div className="flex justify-start">
-                  <div className="rounded-2xl border border-sky-400/25 bg-zinc-950/90 px-4 py-3 flex items-center gap-2.5 text-xs text-sky-200">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>AMA_G AI is preparing a thoughtful response...</span>
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* Chat Input Box */}
@@ -1319,17 +1878,28 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Ask anything: e.g. 'I need to create a test for Grade 5' or 'Suggest a revision game'..."
+                placeholder="Ask anything: e.g. 'Create a Grade 7 Natural Science test' or 'Explain how black holes form'..."
                 className="flex-1 rounded-xl border border-zinc-700 bg-black/75 px-4 py-3 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-sky-400/60"
               />
-              <button
-                type="submit"
-                disabled={sending || !chatInput.trim()}
-                className="silver-cta inline-flex items-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-semibold min-h-[46px] cursor-pointer disabled:opacity-50"
-              >
-                <Send className="w-4 h-4" />
-                <span className="hidden sm:inline">Send</span>
-              </button>
+              {sending ? (
+                <button
+                  type="button"
+                  onClick={handleStopGenerating}
+                  className="inline-flex items-center gap-2 rounded-xl border border-red-400/45 bg-red-950/60 px-4 py-3 text-xs sm:text-sm font-semibold text-red-100 hover:bg-red-900/60 min-h-[46px] cursor-pointer"
+                >
+                  <Square className="w-4 h-4" />
+                  <span className="hidden sm:inline">Stop</span>
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!chatInput.trim()}
+                  className="silver-cta inline-flex items-center gap-2 rounded-xl px-4 py-3 text-xs sm:text-sm font-semibold min-h-[46px] cursor-pointer disabled:opacity-50"
+                >
+                  <Send className="w-4 h-4" />
+                  <span className="hidden sm:inline">Send</span>
+                </button>
+              )}
             </form>
           </section>
         </div>

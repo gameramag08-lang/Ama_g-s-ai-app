@@ -308,3 +308,48 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Clean Formal Exam & Memorandum Print Stylesheet */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  html, body {
+    background: #ffffff !important;
+    color: #09090b !important;
+    color-scheme: light !important;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  #amag-printable-exam,
+  #amag-printable-exam * {
+    visibility: visible !important;
+  }
+
+  #amag-printable-exam {
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    background: #ffffff !important;
+    color: #09090b !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

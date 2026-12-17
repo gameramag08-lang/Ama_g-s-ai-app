@@ -172,7 +172,7 @@ function handleGeminiError(res: Response, err: unknown) {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({limit: '15mb'}));
+  app.use(express.json({limit: '30mb'}));
 
   // Ensure API responses are never cached in browser/SW public caches
   app.use('/api', (_req, res, next) => {
@@ -278,7 +278,7 @@ async function startServer() {
     }
   });
 
-  // 2. AI Test & Rubric Generator
+  // 2. AI Test, Memorandum & Curriculum-Aligned Exam Generator
   app.post('/api/ai/generate-test', requireTeacherAuth, async (req: AuthedRequest, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {
@@ -288,38 +288,115 @@ async function startServer() {
       return;
     }
 
-    const {subject, gradeLevel, topic, questionCount, difficulty, questionTypes} = req.body as {
+    const {
+      schoolName,
+      subject,
+      gradeLevel,
+      topic,
+      topicsList,
+      curriculumContext,
+      questionCount,
+      totalMarks,
+      durationMinutes,
+      difficulty,
+      questionTypes,
+      customInstructions,
+      markingGuidelines,
+      focusMode,
+    } = req.body as {
+      schoolName?: string;
       subject?: string;
       gradeLevel?: string;
       topic?: string;
+      topicsList?: string[];
+      curriculumContext?: string;
       questionCount?: number;
+      totalMarks?: number;
+      durationMinutes?: number;
       difficulty?: string;
       questionTypes?: string[];
+      customInstructions?: string;
+      markingGuidelines?: string;
+      focusMode?: 'test' | 'memorandum' | 'worksheet';
     };
 
-    if (!subject?.trim() || !topic?.trim()) {
-      res.status(400).json({error: 'Subject and topic are required to generate a test.'});
+    const topicSummary =
+      Array.isArray(topicsList) && topicsList.length > 0
+        ? topicsList.map((t) => String(t).trim()).filter(Boolean).join(', ')
+        : topic?.trim() || '';
+
+    if (!subject?.trim() || !topicSummary) {
+      res.status(400).json({error: 'Subject and at least one topic are required to generate a test.'});
       return;
     }
 
     const count =
-      typeof questionCount === 'number' && questionCount >= 1 && questionCount <= 30
+      typeof questionCount === 'number' && questionCount >= 1 && questionCount <= 40
         ? Math.round(questionCount)
         : 10;
-    const safeGrade = (gradeLevel || 'High School').slice(0, 60);
-    const safeDifficulty = (difficulty || 'Balanced').slice(0, 40);
+    const targetMarks =
+      typeof totalMarks === 'number' && totalMarks >= 5 && totalMarks <= 500
+        ? Math.round(totalMarks)
+        : count * 2;
+    const safeDuration =
+      typeof durationMinutes === 'number' && durationMinutes >= 10 && durationMinutes <= 300
+        ? Math.round(durationMinutes)
+        : Math.max(20, Math.min(180, Math.round(targetMarks * 1.2)));
+    const safeGrade = (gradeLevel || 'High School').trim().slice(0, 60);
+    const safeSchool = (schoolName || '').trim().slice(0, 140);
+    const safeDifficulty = (difficulty || 'Balanced').trim().slice(0, 40);
+    const safeFocus = focusMode || 'test';
     const safeTypes =
       Array.isArray(questionTypes) && questionTypes.length > 0
-        ? questionTypes.slice(0, 5).join(', ')
-        : 'Multiple Choice, Short Answer';
+        ? questionTypes.slice(0, 6).join(', ')
+        : 'Multiple Choice, Short Answer, Problem Solving';
+    const safeCurriculum =
+      typeof curriculumContext === 'string' && curriculumContext.trim()
+        ? curriculumContext.trim().slice(0, 6000)
+        : '';
+    const safeCustomInstr =
+      typeof customInstructions === 'string' && customInstructions.trim()
+        ? customInstructions.trim().slice(0, 1000)
+        : '';
+    const safeMarkingGuide =
+      typeof markingGuidelines === 'string' && markingGuidelines.trim()
+        ? markingGuidelines.trim().slice(0, 1000)
+        : '';
+
+    const systemInstruction =
+      'You are a senior curriculum designer, chief examiner, and assessment specialist. ' +
+      'Design rigorous, classroom-ready examination papers, practice worksheets, and comprehensive marking memorandums aligned closely with any supplied curriculum topics, learning objectives, and assessment requirements. ' +
+      'CRITICAL RULES: ' +
+      '1. Distribute marks across the numbered questions so the sum of every question.marks equals the requested target totalMarks exactly. ' +
+      '2. Include crystal-clear examination instructions for learners, well-phrased numbered questions appropriate for the requested grade level and difficulty, and complete, unambiguous memorandum answers with step-by-step marking rubric notes for every question. ' +
+      '3. For multiple_choice questions provide 4 distinct options (A-D) and specify the exact correct option and text in correctAnswer. ' +
+      '4. For true_false questions provide options ["True", "False"].';
+
+    const promptSections = [
+      `Create a ${safeFocus === 'worksheet' ? 'classroom practice worksheet' : safeFocus === 'memorandum' ? 'test paper with detailed marking memorandum' : 'formal examination/test paper'} for:`,
+      `- Subject: ${subject.trim().slice(0, 100)}`,
+      `- Grade / Level: ${safeGrade}`,
+      safeSchool ? `- School Name: ${safeSchool}` : '',
+      `- Topics Covered: ${topicSummary.slice(0, 600)}`,
+      `- Number of Questions: ${count}`,
+      `- Exact Target Total Marks: ${targetMarks} (the sum of marks across all ${count} questions MUST equal ${targetMarks})`,
+      `- Examination Duration: ${safeDuration} minutes`,
+      `- Difficulty Level: ${safeDifficulty}`,
+      `- Question Formats to Include: ${safeTypes}`,
+      safeCustomInstr ? `- Teacher Examination Instructions to Reflect: ${safeCustomInstr}` : '',
+      safeMarkingGuide ? `- Marking / Rubric Guidelines to Reflect: ${safeMarkingGuide}` : '',
+      safeCurriculum ? `\nUploaded Curriculum Foundation (anchor questions to these topics, learning objectives, and assessment requirements):\n${safeCurriculum}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     try {
       const interaction = await ai.interactions.create({
         model: 'gemini-4-hydrogen',
         store: false,
-        system_instruction:
-          'You are a senior curriculum designer and assessment specialist. Create clear, rigorous, classroom-ready tests with unambiguous answer keys and concise marking rubrics.',
-        input: `Generate a ${count}-question test for ${safeGrade} ${subject.trim()} on the topic "${topic.trim()}". Difficulty: ${safeDifficulty}. Include question styles: ${safeTypes}.`,
+        generation_config: {thinking_level: 'low'},
+        system_instruction: systemInstruction,
+        input: promptSections,
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -327,7 +404,9 @@ async function startServer() {
             type: 'object',
             properties: {
               title: {type: 'string'},
+              schoolName: {type: 'string'},
               instructions: {type: 'string'},
+              markingGuidelinesSummary: {type: 'string'},
               durationMinutes: {type: 'integer'},
               totalMarks: {type: 'number'},
               questions: {
@@ -336,7 +415,10 @@ async function startServer() {
                   type: 'object',
                   properties: {
                     number: {type: 'integer'},
-                    type: {type: 'string', enum: ['multiple_choice', 'short_answer', 'problem_solving']},
+                    type: {
+                      type: 'string',
+                      enum: ['multiple_choice', 'short_answer', 'problem_solving', 'essay', 'true_false'],
+                    },
                     prompt: {type: 'string'},
                     options: {
                       type: 'array',
@@ -356,8 +438,178 @@ async function startServer() {
       });
 
       const rawText = interaction.output_text?.trim() || '{}';
-      const parsed = JSON.parse(rawText);
-      res.json(parsed);
+      const parsed = JSON.parse(rawText) as {
+        title?: string;
+        schoolName?: string;
+        instructions?: string;
+        markingGuidelinesSummary?: string;
+        durationMinutes?: number;
+        totalMarks?: number;
+        questions?: Array<{
+          number?: number;
+          type?: string;
+          prompt?: string;
+          options?: string[];
+          correctAnswer?: string;
+          rubricNote?: string;
+          marks?: number;
+        }>;
+      };
+
+      const normalizedQuestions = (Array.isArray(parsed.questions) ? parsed.questions : []).map((q, idx) => ({
+        number: idx + 1,
+        type: (['multiple_choice', 'short_answer', 'problem_solving', 'essay', 'true_false'].includes(
+          String(q.type)
+        )
+          ? q.type
+          : 'short_answer') as 'multiple_choice' | 'short_answer' | 'problem_solving' | 'essay' | 'true_false',
+        prompt: String(q.prompt || `Question ${idx + 1}`).trim(),
+        options: Array.isArray(q.options) && q.options.length > 0 ? q.options.map(String) : undefined,
+        correctAnswer: String(q.correctAnswer || '').trim(),
+        rubricNote: q.rubricNote ? String(q.rubricNote).trim() : undefined,
+        marks: typeof q.marks === 'number' && Number.isFinite(q.marks) && q.marks >= 1 ? Math.round(q.marks) : 2,
+      }));
+
+      const computedTotalMarks = normalizedQuestions.reduce((sum, q) => sum + q.marks, 0) || targetMarks;
+
+      res.json({
+        title: parsed.title?.trim() || `${subject.trim()} — ${topicSummary.slice(0, 60)}`,
+        schoolName: safeSchool || parsed.schoolName?.trim() || '',
+        instructions: parsed.instructions?.trim() || safeCustomInstr || 'Answer all questions clearly.',
+        markingGuidelinesSummary:
+          parsed.markingGuidelinesSummary?.trim() || safeMarkingGuide || 'Award marks as indicated per question.',
+        durationMinutes: safeDuration || parsed.durationMinutes || 45,
+        totalMarks: computedTotalMarks,
+        questions: normalizedQuestions,
+      });
+    } catch (err) {
+      handleGeminiError(res, err);
+    }
+  });
+
+  // 2b. Curriculum Document, PDF & Multi-Image AI / OCR Extractor for Test Generator
+  app.post('/api/ai/extract-curriculum', requireTeacherAuth, async (req: AuthedRequest, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini AI is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const {files, subjectHint, gradeHint} = req.body as {
+      files?: Array<{dataBase64?: string; mimeType?: string; fileName?: string}>;
+      subjectHint?: string;
+      gradeHint?: string;
+    };
+
+    if (!Array.isArray(files) || files.length === 0) {
+      res.status(400).json({error: 'Please upload or photograph at least one curriculum page or document.'});
+      return;
+    }
+
+    const limitedFiles = files.slice(0, 6);
+    const modelInput: Array<Record<string, unknown>> = [];
+
+    try {
+      for (let i = 0; i < limitedFiles.length; i++) {
+        const f = limitedFiles[i];
+        if (!f?.dataBase64 || typeof f.dataBase64 !== 'string') continue;
+        const lowerName = (f.fileName || `document_${i + 1}`).toLowerCase();
+        const safeMime = (f.mimeType || '').toLowerCase();
+
+        if (safeMime.includes('wordprocessingml') || lowerName.endsWith('.docx')) {
+          const buffer = Buffer.from(f.dataBase64, 'base64');
+          const extracted = await mammoth.extractRawText({buffer});
+          modelInput.push({
+            type: 'text',
+            text: `Curriculum Word Document ("${f.fileName || `doc_${i + 1}.docx`}"):\n${(extracted.value || '').slice(0, 40000)}`,
+          });
+        } else if (safeMime.startsWith('text/') || lowerName.endsWith('.txt') || lowerName.endsWith('.csv')) {
+          const decodedText = Buffer.from(f.dataBase64, 'base64').toString('utf-8').slice(0, 40000);
+          modelInput.push({
+            type: 'text',
+            text: `Curriculum Text Document ("${f.fileName || `doc_${i + 1}.txt`}"):\n${decodedText}`,
+          });
+        } else if (safeMime === 'application/pdf' || lowerName.endsWith('.pdf')) {
+          modelInput.push({
+            type: 'document',
+            mime_type: 'application/pdf',
+            data: f.dataBase64,
+          });
+        } else {
+          const allowedImageMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic'];
+          const finalImageMime = allowedImageMimes.includes(safeMime) ? safeMime : 'image/jpeg';
+          modelInput.push({
+            type: 'image',
+            mime_type: finalImageMime,
+            data: f.dataBase64,
+          });
+        }
+      }
+
+      if (modelInput.length === 0) {
+        res.status(400).json({error: 'No readable curriculum files or images were supplied.'});
+        return;
+      }
+
+      modelInput.push({
+        type: 'text',
+        text:
+          `Perform high-accuracy OCR and curriculum analysis across all ${modelInput.length} provided document(s)/page(s). ` +
+          `${subjectHint ? `Subject hint: ${subjectHint}. ` : ''}` +
+          `${gradeHint ? `Grade hint: ${gradeHint}. ` : ''}` +
+          'Extract the curriculum title, detected subject, grade level, distinct examinable topics with subtopics, specific learning objectives, and assessment requirements/marking expectations so a teacher can generate exams directly from this curriculum.',
+      });
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        store: false,
+        generation_config: {thinking_level: 'low'},
+        system_instruction:
+          'You are an expert curriculum analyst and optical document OCR engine. Read printed, photographed, or PDF curriculum syllabi accurately and organize all topics, learning objectives, and assessment criteria cleanly without inventing unrelated content.',
+        input: modelInput as never,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              curriculumTitle: {type: 'string'},
+              detectedSubject: {type: 'string'},
+              detectedGradeLevel: {type: 'string'},
+              summary: {type: 'string'},
+              topics: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: {type: 'string'},
+                    subtopics: {type: 'array', items: {type: 'string'}},
+                    learningObjectives: {type: 'array', items: {type: 'string'}},
+                    assessmentFocus: {type: 'string'},
+                  },
+                  required: ['title', 'subtopics', 'learningObjectives', 'assessmentFocus'],
+                },
+              },
+              learningObjectives: {type: 'array', items: {type: 'string'}},
+              assessmentRequirements: {type: 'array', items: {type: 'string'}},
+            },
+            required: [
+              'curriculumTitle',
+              'detectedSubject',
+              'detectedGradeLevel',
+              'summary',
+              'topics',
+              'learningObjectives',
+              'assessmentRequirements',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
+      res.json({curriculum: parsed});
     } catch (err) {
       handleGeminiError(res, err);
     }
@@ -714,7 +966,7 @@ async function startServer() {
     }
 
     const {text, voice} = req.body as {text?: string; voice?: string};
-    const cleanText = typeof text === 'string' ? text.trim().slice(0, 1000) : '';
+    const cleanText = typeof text === 'string' ? text.trim().slice(0, 1800) : '';
     if (!cleanText) {
       res.status(400).json({error: 'Narration text is required.'});
       return;
@@ -740,7 +992,7 @@ async function startServer() {
             annotations: [
               {
                 type: 'speech_metadata',
-                style: 'Warm, calm, clear teaching assistant',
+                style: 'Warm, natural, expressive conversational assistant',
               },
             ],
           },
@@ -764,7 +1016,139 @@ async function startServer() {
     }
   });
 
-  // 8. AMA_G AI Teaching Companion (Multi-turn conversational chat + intelligent app navigation)
+  // 7b. Low-Latency Streaming TTS (Raw 24kHz PCM chunks via SSE for real-time voice conversation)
+  app.post('/api/ai/narrate-stream', requireTeacherAuth, async (req: AuthedRequest, res: Response) => {
+    const audioAi = getAudioGeminiClient();
+    if (!audioAi) {
+      res.status(503).json({
+        error: 'Gemini AI voice audio is not configured.',
+      });
+      return;
+    }
+
+    const {text, voice} = req.body as {text?: string; voice?: string};
+    const cleanText = typeof text === 'string' ? text.trim().slice(0, 1800) : '';
+    if (!cleanText) {
+      res.status(400).json({error: 'Speech text is required.'});
+      return;
+    }
+
+    const safeVoice: TtsVoice = ALLOWED_TTS_VOICES.includes(voice as TtsVoice)
+      ? (voice as TtsVoice)
+      : 'Kore';
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+
+    try {
+      const stream = await audioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: cleanText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: 'Natural, warm, fluid human conversational tone without robotic pacing',
+              },
+            ],
+          },
+        ],
+        response_format: {type: 'audio'},
+        generation_config: {
+          speech_config: [{language: 'en-US', voice: safeVoice}],
+        },
+        stream: true,
+        store: false,
+      });
+
+      for await (const event of stream) {
+        if (closed) break;
+        if (event.event_type === 'step.delta' && event.delta.type === 'audio' && event.delta.data) {
+          res.write(`data: ${JSON.stringify({type: 'audio', chunk: event.delta.data})}\n\n`);
+        }
+      }
+
+      if (!closed) {
+        res.write(`data: ${JSON.stringify({type: 'done'})}\n\n`);
+        res.end();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Streaming speech error';
+      console.error('Streaming TTS error:', msg);
+      if (!closed) {
+        res.write(`data: ${JSON.stringify({type: 'error', error: msg})}\n\n`);
+        res.end();
+      }
+    }
+  });
+
+  // Shared helper for AMA_G AI Conversational Prompt
+  function buildCompanionSystemInstruction(mode: string): string {
+    return (
+      'You are AMA_G AI, a fast, intelligent, natural conversational assistant created by young innovator Lucas Amagola (K.S.S., Walvis Bay, Namibia).\n' +
+      'PERSONALITY & CONVERSATION STYLE:\n' +
+      '- Speak naturally like an articulate, friendly, thoughtful human assistant—never robotic, repetitive, or stiff.\n' +
+      '- Remember and build on earlier messages in the conversation so follow-up questions feel effortless.\n' +
+      '- Support BOTH education/teaching AND everyday general topics: music, sports, entertainment, movies, technology, science, everyday life advice, productivity, writing, general curiosity, and teaching workflows.\n' +
+      '- Adapt answer length naturally to the prompt: concise and punchy for casual chat or spoken dialogue, and thorough/structured when explaining complex concepts or drafting materials.\n' +
+      (mode === 'voice' || mode === 'live'
+        ? '- VOICE MODE RULE: Avoid heavy markdown bullets, tables, asterisks, or long URLs. Write smooth spoken prose in natural paragraphs or short clear sentences (typically 2-5 crisp sentences unless asked for deeper detail) so it sounds wonderful read aloud.\n'
+        : '') +
+      'ACTIVE AMA_G AI WORKSPACE TOOLS (for navigation when helpful):\n' +
+      '- "scanner": Optical Marks Scanner (photograph or upload mark sheets, verify marks, export to Excel)\n' +
+      '- "tests": AI Test, Memorandum & Worksheet Generator (curriculum upload/camera OCR, 18 subjects + custom, formatted exam preview, Student & Memorandum PDF, print)\n' +
+      '- "excel": Smart Mark Calculator / Dynamic Excel Gradebook (auto percentages, pass rates, averages, offline .xlsx and PDF)\n' +
+      '- "assistant": AI Teaching Tools & Smart Lesson Plan Photo Scanner (preserve lesson plan layouts, rubrics, report card comments, cohort analysis)\n' +
+      '- "dashboard": Teacher Dashboard (classes, learner rosters, saved documents)\n' +
+      '- "roadmap": Upcoming Features & Teacher Suggestions (narrated explainer video, teacher feature suggestion board, planned concepts)\n' +
+      '- "about": About the Creator (Lucas Amagola, K.S.S., Namibia)\n' +
+      '- "settings": Settings (AI Narrator voice, speed, volume, replay welcome)\n' +
+      'ACCURACY RULES:\n' +
+      '1. Never pretend Coming Soon concepts (Parent Portal, Parent Messaging, Online Parents Meetings) are active yet.\n' +
+      '2. Never claim you automatically edited database records or submitted grades on the user’s behalf.\n'
+    );
+  }
+
+  function parseCompanionNavAction(rawAction: {
+    navigateToTab?: string;
+    testFocus?: string;
+    assistantCategory?: string;
+    navigationLabel?: string;
+    navigationReason?: string;
+    tourId?: string;
+  } | null) {
+    if (!rawAction || !rawAction.navigateToTab || rawAction.navigateToTab === 'none') {
+      return null;
+    }
+    const validTabs = ['dashboard', 'scanner', 'excel', 'tests', 'assistant', 'roadmap', 'about', 'settings'];
+    if (!validTabs.includes(rawAction.navigateToTab)) return null;
+    return {
+      tab: rawAction.navigateToTab,
+      label: rawAction.navigationLabel || `Open ${rawAction.navigateToTab}`,
+      reason: rawAction.navigationReason || 'Recommended AMA_G AI workspace section.',
+      testFocus:
+        rawAction.testFocus && rawAction.testFocus !== 'none'
+          ? rawAction.testFocus
+          : undefined,
+      assistantFocus:
+        rawAction.assistantCategory && rawAction.assistantCategory !== 'none'
+          ? {category: rawAction.assistantCategory}
+          : undefined,
+      tourId: rawAction.tourId && rawAction.tourId !== 'none' ? rawAction.tourId : undefined,
+    };
+  }
+
+  // 8. AMA_G AI Teaching & General Companion (Fast Non-Streaming JSON Fallback)
   app.post('/api/ai/companion-chat', requireTeacherAuth, async (req: AuthedRequest, res: Response) => {
     const ai = getGeminiClient();
     if (!ai) {
@@ -788,7 +1172,7 @@ async function startServer() {
               typeof m.text === 'string' &&
               m.text.trim().length > 0
           )
-          .slice(-14)
+          .slice(-20)
       : [];
 
     if (history.length === 0) {
@@ -797,7 +1181,7 @@ async function startServer() {
     }
 
     const transcript = history
-      .map((m) => `${m.role === 'user' ? 'Teacher' : 'AMA_G AI Assistant'}: ${m.text.trim().slice(0, 1500)}`)
+      .map((m) => `${m.role === 'user' ? 'User' : 'AMA_G AI'}: ${m.text.trim().slice(0, 1800)}`)
       .join('\n\n');
 
     const safeContext =
@@ -810,26 +1194,12 @@ async function startServer() {
       const interaction = await ai.interactions.create({
         model: 'gemini-4-hydrogen',
         store: false,
+        generation_config: {thinking_level: 'low'},
         system_instruction:
-          'You are AMA_G AI ASSISTANT ("Your Personal Intelligent Teaching Companion."), created by young innovator Lucas Amagola (K.S.S., Walvis Bay, Namibia). ' +
-          'Your personality is friendly, intelligent, respectful, encouraging, professional, patient, and strictly focused on supporting teachers. ' +
-          'You help educators with teaching strategies, test & exam preparation, lesson planning, marking guidance, classroom activities, workload organization, assessment prep, and using AMA_G AI. ' +
-          'REAL ACTIVE AMA_G AI SECTIONS YOU CAN NAVIGATE TO:\n' +
-          '- "scanner": Optical Marks Scanner (scan paper/handwritten mark sheets with camera or upload photo, verify scores, export to Excel)\n' +
-          '- "tests": AI Test, Memorandum & Worksheet Generator (set subject/grade/topic/difficulty/question mix, generate Student PDF and Teacher Memorandum PDF)\n' +
-          '- "excel": Smart Mark Calculator / Dynamic Excel Generator (auto percentages, pass rates, averages, offline .xlsx and PDF exports)\n' +
-          '- "assistant": AI Tools & Smart Lesson Plan Photo Scanner (preserve existing lesson plan table layouts, write rubrics, draft report card comments, cohort analysis)\n' +
-          '- "dashboard": Teacher Dashboard (create classes, register learner rosters, reopen documents)\n' +
-          '- "roadmap": Upcoming Features & Early Access (MP4 explainer video, teacher feature suggestions for needed changes, planned pricing notice, upcoming coming-soon parent concepts)\n' +
-          '- "about": About the Creator (Lucas Amagola, K.S.S., Walvis Bay, Namibia)\n' +
-          '- "settings": Settings (AI Narrator controls, replay Welcome, coach preferences)\n' +
-          'CRITICAL ACCURACY RULES:\n' +
-          '1. NEVER claim unbuilt Coming Soon features (like Parent Communication, Parent Portal, Online Parents Meetings, or Teacher-Controlled Classroom Parent Messaging) are active right now—always describe them honestly as Coming Soon / Planned.\n' +
-          '2. NEVER tell a teacher you automatically submitted marks, deleted data, or edited student records for them—you only guide and open the right section.\n' +
-          '3. In "live" or "voice" mode, keep replies natural, clear, conversational, and concise (2-5 sentences unless asked for step-by-step detail) so they sound great read aloud.\n' +
-          '4. If the teacher asks to do a task supported by one of the sections above (e.g., "I need to create a test for Grade 5", "scan marks", "lesson plan", "calculate marks", "guide me", "watch video", "upcoming features", "suggest a feature"), set navigateToTab to that section and provide a clear navigationLabel and concise tourSteps id ("test-tour", "scanner-tour", "excel-tour", "lesson-tour", "dashboard-tour", or "none").',
+          buildCompanionSystemInstruction(safeMode) +
+          'If the user explicitly asks to open/use an AMA_G AI tool or tour, populate navigateToTab and navigationLabel; otherwise set navigateToTab to "none".',
         input:
-          `Interaction mode: ${safeMode}\nTeacher workspace summary: ${safeContext}\n\nConversation:\n${transcript}`,
+          `Interaction mode: ${safeMode}\nWorkspace summary: ${safeContext}\n\nConversation:\n${transcript}`,
         response_format: {
           type: 'text',
           mime_type: 'application/json',
@@ -893,7 +1263,7 @@ async function startServer() {
         reply:
           typeof parsed.reply === 'string' && parsed.reply.trim()
             ? parsed.reply.trim()
-            : 'I am here to help! Tell me what subject, grade, or task you are preparing today.',
+            : 'I am right here—what would you like to talk about or work on today?',
         navigateToTab: parsed.navigateToTab || 'none',
         testFocus: parsed.testFocus || 'none',
         assistantCategory: parsed.assistantCategory || 'none',
@@ -903,6 +1273,150 @@ async function startServer() {
       });
     } catch (err) {
       handleGeminiError(res, err);
+    }
+  });
+
+  // 8b. Fast Streaming Companion Chat over SSE (Chat, Voice, Live Talking shared context)
+  app.post('/api/ai/companion-chat-stream', requireTeacherAuth, async (req: AuthedRequest, res: Response) => {
+    const ai = getGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Gemini AI is not configured. Add GEMINI_API_KEY in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const {messages, classroomContext, mode} = req.body as {
+      messages?: {role?: string; text?: string}[];
+      classroomContext?: string;
+      mode?: 'chat' | 'voice' | 'live' | 'coach';
+    };
+
+    const history = Array.isArray(messages)
+      ? messages
+          .filter(
+            (m): m is {role: 'user' | 'assistant'; text: string} =>
+              (m?.role === 'user' || m?.role === 'assistant') &&
+              typeof m.text === 'string' &&
+              m.text.trim().length > 0
+          )
+          .slice(-20)
+      : [];
+
+    if (history.length === 0) {
+      res.status(400).json({error: 'At least one message is required.'});
+      return;
+    }
+
+    const safeContext =
+      typeof classroomContext === 'string' && classroomContext.trim()
+        ? classroomContext.trim().slice(0, 800)
+        : 'No active classroom filter selected.';
+    const safeMode = mode || 'chat';
+
+    const transcript = history
+      .map((m) => `${m.role === 'user' ? 'User' : 'AMA_G AI'}: ${m.text.trim().slice(0, 1800)}`)
+      .join('\n\n');
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    let closed = false;
+    req.on('close', () => {
+      closed = true;
+    });
+
+    const ACTION_TAG = '[[AMA_ACTION:';
+
+    try {
+      const stream = await ai.interactions.create({
+        model: 'gemini-4-hydrogen',
+        store: false,
+        stream: true,
+        generation_config: {thinking_level: 'low'},
+        system_instruction:
+          buildCompanionSystemInstruction(safeMode) +
+          '\nNAVIGATION ACTION MARKER (optional):\n' +
+          'ONLY when the user specifically wants to open an AMA_G AI section or start a guided tour, append on a final new line at the very end of your response:\n' +
+          '[[AMA_ACTION:{"navigateToTab":"tests","testFocus":"test","assistantCategory":"none","navigationLabel":"Open AI Test Generator","navigationReason":"Build and print exams directly","tourId":"none"}]]\n' +
+          'Valid navigateToTab values: "dashboard", "scanner", "excel", "tests", "assistant", "roadmap", "about", "settings". For ordinary chat or general topics, do NOT include [[AMA_ACTION:...]].',
+        input:
+          `Interaction mode: ${safeMode}\nWorkspace summary: ${safeContext}\n\nConversation:\n${transcript}\n\nAMA_G AI:`,
+      });
+
+      let fullRaw = '';
+      let emittedLength = 0;
+      let actionMarkerStarted = false;
+
+      for await (const event of stream) {
+        if (closed) break;
+        if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+          fullRaw += event.delta.text;
+          if (!actionMarkerStarted) {
+            const markerIdx = fullRaw.indexOf(ACTION_TAG);
+            if (markerIdx !== -1) {
+              const safeChunk = fullRaw.slice(emittedLength, markerIdx);
+              if (safeChunk) {
+                res.write(`data: ${JSON.stringify({type: 'delta', text: safeChunk})}\n\n`);
+                emittedLength = markerIdx;
+              }
+              actionMarkerStarted = true;
+            } else {
+              // Hold back up to 14 trailing characters in case "[[AMA_ACTION:" splits across chunks
+              const holdback = fullRaw.endsWith('[') || fullRaw.slice(-14).includes('[') ? 14 : 0;
+              const safeEnd = Math.max(emittedLength, fullRaw.length - holdback);
+              if (safeEnd > emittedLength) {
+                const deltaText = fullRaw.slice(emittedLength, safeEnd);
+                res.write(`data: ${JSON.stringify({type: 'delta', text: deltaText})}\n\n`);
+                emittedLength = safeEnd;
+              }
+            }
+          }
+        }
+      }
+
+      if (closed) return;
+
+      let cleanReply = fullRaw;
+      let parsedAction = null;
+      const tagStart = fullRaw.indexOf(ACTION_TAG);
+      if (tagStart !== -1) {
+        cleanReply = fullRaw.slice(0, tagStart).trimEnd();
+        const tagBodyStart = tagStart + ACTION_TAG.length;
+        const tagEnd = fullRaw.indexOf(']]', tagBodyStart);
+        const jsonCandidate = (tagEnd !== -1 ? fullRaw.slice(tagBodyStart, tagEnd) : fullRaw.slice(tagBodyStart)).trim();
+        try {
+          parsedAction = parseCompanionNavAction(JSON.parse(jsonCandidate));
+        } catch {
+          parsedAction = null;
+        }
+      } else if (emittedLength < fullRaw.length) {
+        const trailing = fullRaw.slice(emittedLength);
+        if (trailing) {
+          res.write(`data: ${JSON.stringify({type: 'delta', text: trailing})}\n\n`);
+        }
+      }
+
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'done',
+          reply:
+            cleanReply.trim() ||
+            'I am right here—what would you like to discuss or work on today?',
+          navigationAction: parsedAction,
+        })}\n\n`
+      );
+      res.end();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Streaming chat error';
+      console.error('Streaming chat error:', msg);
+      if (!closed) {
+        res.write(`data: ${JSON.stringify({type: 'error', error: msg})}\n\n`);
+        res.end();
+      }
     }
   });
 
