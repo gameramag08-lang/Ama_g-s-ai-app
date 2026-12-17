@@ -1,22 +1,32 @@
 {
   "appId": "ai.amag.desktop",
   "productName": "AMA_G AI",
+  "asar": true,
+  "npmRebuild": false,
   "directories": {
     "output": "release-desktop"
   },
   "files": [
     "dist/**/*",
     "electron/**/*",
-    "public/**/*"
+    "public/**/*",
+    "!node_modules/**/*"
   ],
   "win": {
-    "target": ["nsis"],
-    "icon": "public/pwa-512x512.png"
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "public/pwa-512x512.png",
+    "artifactName": "AMA_G-AI-Setup-${version}.${ext}"
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
-    "createStartMenuShortcut": true
+    "createStartMenuShortcut": true,
+    "shortcutName": "AMA_G AI"
   }
 }

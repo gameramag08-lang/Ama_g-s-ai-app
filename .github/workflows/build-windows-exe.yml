@@ -1,65 +1,63 @@
-
 name: Build AMA_G AI Windows EXE
 
 on:
   workflow_dispatch:
     inputs:
       app_url:
-        description: "Your deployed AMA_G AI Render URL"
-        required: true
-        type: string
+        description: 'Live HTTPS URL (e.g. https://ama-g-ai.onrender.com) - leave blank for default'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+      - master
 
 jobs:
-  build-windows:
+  build-windows-exe:
     runs-on: windows-latest
-
     steps:
-      - name: Download project
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
+      - name: Set up Node.js 20
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '20'
 
-      - name: Check Render URL
-        shell: pwsh
+      - name: Update Electron default app URL if provided
+        if: ${{ inputs.app_url != '' }}
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            let url = process.env.APP_URL.trim();
+            if (!/^https?:\/\//i.test(url)) url = "https://" + url;
+            url = url.replace(/\/+$/, "");
+            let main = fs.readFileSync("electron/main.cjs", "utf8");
+            main = main.replace(
+              /const DEFAULT_APP_URL =\s*\x27[^\x27]+\x27;/,
+              `const DEFAULT_APP_URL =\n  \x27${url}\x27;`
+            );
+            fs.writeFileSync("electron/main.cjs", main, "utf8");
+          '
         env:
           APP_URL: ${{ inputs.app_url }}
+
+      - name: Install web dependencies & build frontend
         run: |
-          node -e "const u = new URL(process.env.APP_URL); if (u.protocol !== 'https:') throw new Error('Use an HTTPS Render URL');"
+          npm install
+          npm run build
 
-      - name: Configure desktop app URL
-        shell: pwsh
-        env:
-          APP_URL: ${{ inputs.app_url }}
-        run: |
-          $path = "electron/main.cjs"
-          $content = Get-Content -Path $path -Raw
-          $pattern = "const DEFAULT_APP_URL\s*=\s*'[^']*';"
-          if ($content -notmatch $pattern) {
-            throw "Could not find the default app URL in electron/main.cjs"
-          }
-          $replacement = "const DEFAULT_APP_URL = '$env:APP_URL';"
-          $content = [regex]::Replace($content, $pattern, $replacement, 1)
-          Set-Content -Path $path -Value $content -NoNewline -Encoding utf8
+      - name: Install Electron & electron-builder
+        run: npm install --no-save electron electron-builder
 
-      - name: Install project dependencies
-        run: npm install --no-audit --no-fund --legacy-peer-deps
+      - name: Build Windows NSIS .exe installer
+        run: npx electron-builder --win --config electron-builder.json --publish never
 
-      - name: Install Electron tools
-        run: npm install --no-save --no-package-lock --legacy-peer-deps electron electron-builder
-
-      - name: Build web app
-        run: npm run build
-
-      - name: Build Windows installer
-        run: npx electron-builder --win nsis --publish never
-
-      - name: Upload Windows installer
+      - name: Upload AMA_G AI Windows EXE installer
         uses: actions/upload-artifact@v4
         with:
           name: AMA_G-AI-Windows-EXE
-          path: release-desktop/*.exe
-          if-no-files-found: error
-          retention-days: 7
+          path: |
+            release-desktop/*.exe
+          if-no-files-found: warn

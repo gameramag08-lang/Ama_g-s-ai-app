@@ -8,33 +8,33 @@
 - **Android (Chrome)**: Open the live URL in Google Chrome, tap **Install AMA_G AI** (or Chrome Menu -> **Install app**). Launches in standalone full-screen mode with camera scanning and `.xlsx`/`.pdf` download support.
 - **iPhone & iPad (Safari)**: Open the live URL in Safari, tap **Share** -> **Add to Home Screen** -> **Add**. Uses `apple-touch-icon.png` (180x180) and black-translucent standalone launch.
 
-## 2. Production Web Deployment
-1. Set `GEMINI_API_KEY` in the server environment (via AI Studio **Settings > Secrets** or Cloud Run environment variables).
-2. Build static assets and bundle:
-   ```bash
-   npm install
-   npm run build
-   ```
-3. Start the production Express server on port `3000` (or `PORT`):
-   ```bash
-   NODE_ENV=production npm start
-   ```
+## 2. Free Production Hosting Without a Visa / Credit Card (Render + GitHub)
+If Google Cloud Publish asks for a billing card, you can host AMA_G AI completely free with no card required:
+1. Export/push this project to a free **GitHub** account using the **GitHub** button in AI Studio.
+2. Create a free account at **Render.com** (no credit card required for Free Web Services), choose **New → Blueprint** (or **Web Service**) and connect your GitHub repository (`render.yaml` is preconfigured).
+3. In Render's **Environment** settings, add your `GEMINI_API_KEY`.
+4. Open **Firebase Console → Authentication → Settings → Authorized domains** and add your Render domain (e.g. `ama-g-ai.onrender.com`) so Google Sign-In works seamlessly.
 
 ## 3. Free Android APK Packaging (Zero Card Required)
-Google Sign-In inside standard WebViews is blocked by Google OAuth security rules, so the recommended Android `.apk` packaging method is **Trusted Web Activity (TWA)**, which runs Chrome natively and keeps Google Sign-In, camera scanning, microphone capture, and all `/api/*` AI tools working.
+Once your live Render (or any HTTPS) URL is up:
+### Option A: Automated GitHub Actions APK Build
+1. In your GitHub repo, open **Actions → Build AMA_G AI Android APK → Run workflow**.
+2. Enter your Render domain (e.g. `ama-g-ai.onrender.com`) in **app_host** and run.
+3. Download **`AMA_G-AI-Android-APK`** containing `app-release-signed.apk` and install it on Android.
 
-### Option A: PWABuilder (60 Seconds, No Code Needed)
-1. Publish your app so the live HTTPS URL serves `/manifest.webmanifest`.
-2. Open `https://www.pwabuilder.com/` and paste your live URL.
-3. Click **Package for stores** -> **Android** -> download the ZIP containing your installable `.apk`.
+### Option B: PWABuilder (No Code Needed)
+Open `https://www.pwabuilder.com/`, paste your live HTTPS URL, and click **Package for stores → Android** to download your installable `.apk` ZIP.
 
-### Option B: Automated GitHub Actions APK Build
-This repository includes `twa-manifest.json` and `.github/workflows/build-android-apk.yml`. Pushing to GitHub automatically compiles `app-release-signed.apk` on free GitHub Actions runners (no Android Studio or Visa card needed).
+## 4. Native Windows Desktop Installer (.exe) (Electron NSIS)
+### Option A: Automated GitHub Actions Build (Free, Zero Card)
+1. Push your project to **GitHub** and open **Actions → Build AMA_G AI Windows EXE → Run workflow**.
+2. Optionally enter your live Render HTTPS URL (e.g. `https://ama-g-ai.onrender.com`) in **app_url** and run.
+3. Download the **`AMA_G-AI-Windows-EXE`** artifact containing **`AMA_G-AI-Setup-1.0.0.exe`** and double-click to install on Windows 10/11 (creates Desktop and Start Menu shortcuts).
 
-## 4. Native Windows Desktop Installer (.exe) (Electron)
+### Option B: Build Locally on Windows
 The repository includes `electron/main.cjs` and `electron-builder.json` preconfigured for a Windows NSIS installer:
 ```bash
 npm run build
-npm install -D electron electron-builder
-npx electron-builder --win --config electron-builder.json
+npm install --no-save electron electron-builder
+npx electron-builder --win --config electron-builder.json --publish never
 ```

@@ -71,7 +71,7 @@ const PRESET_NARRATOR_SCRIPTS: Record<string, string> = {
   welcome:
     'Welcome to AMA_G AI, your intelligent teaching assistant. AMA_G AI helps teachers scan and capture learner marks, create tests and examinations, generate memorandums and marking guidelines, prepare lesson plans while preserving their layout, save time on administrative work, and organize educational documents across all devices. Press Start My Journey or Explore AMA_G AI whenever you are ready.',
   launcher:
-    'Welcome to the AMA_G AI Workspace Hub. Scroll sideways across the workflow cards or scroll down to choose what you would like to do: scan paper marks, build an Excel gradebook, generate a test paper, scan a lesson plan layout, or install AMA_G AI on your devices.',
+    'Welcome to the AMA_G AI Workspace Hub. Scroll sideways across the workflow cards or scroll down to choose what you would like to do: scan paper marks, build an Excel gradebook, generate a test paper, scan a lesson plan layout, or explore Upcoming Features.',
   dashboard:
     'This is your Teacher Dashboard. Create or select a classroom, add learner names and student codes, and reopen any saved mark sheet, Excel workbook, or generated test.',
   scanner:
@@ -82,8 +82,6 @@ const PRESET_NARRATOR_SCRIPTS: Record<string, string> = {
     'In the Test and Rubric Generator, enter your subject, grade level, topic, and question counts. AMA_G AI creates a balanced exam with an answer key and lets you download separate Student and Teacher Key PDFs.',
   assistant:
     'Inside AMA_G AI Teaching Tools, you can switch to the Smart Lesson Plan Photo Scanner to photograph or upload an existing printed, handwritten, PDF, or Word lesson plan. AMA_G AI preserves the exact tables, headings, and layout while letting you edit or generate a new lesson in the same format.',
-  install:
-    'On the Download AMA_G AI page, you can install AMA_G AI directly as a standalone app on Windows PC, Android, iPhone, or iPad completely free with no card or store account needed.',
   about:
     'Meet Lucas Amagola, the young student from Walvis Bay, Namibia, associated with K.S.S., who created AMA_G AI to make teaching easier and reduce administrative workload.',
   settings:
@@ -91,7 +89,7 @@ const PRESET_NARRATOR_SCRIPTS: Record<string, string> = {
   companion:
     'Welcome to AMA_G AI Assistant, your personal intelligent teaching companion. Use AI Chat, Voice to Chat, or Live Back-and-Forth Talking to plan lessons, create tests, calculate marks, or launch the guided app tour.',
   roadmap:
-    'Welcome to the AMA_G AI Early Access Programme. Share feedback, report any problem, view planned future pricing, and explore upcoming features marked as Coming Soon.',
+    'Welcome to AMA_G AI Upcoming Features. Watch the narrated MP4 explainer video, explore planned classroom tools, and submit teacher suggestions on what changes you need most.',
   survey:
     'Quick registration check-in: Tell us where you heard about AMA_G AI, and optionally share what you think about the app. You can also skip this step anytime.',
   lesson_upload_guide:
@@ -822,15 +820,14 @@ async function startServer() {
           '- "excel": Smart Mark Calculator / Dynamic Excel Generator (auto percentages, pass rates, averages, offline .xlsx and PDF exports)\n' +
           '- "assistant": AI Tools & Smart Lesson Plan Photo Scanner (preserve existing lesson plan table layouts, write rubrics, draft report card comments, cohort analysis)\n' +
           '- "dashboard": Teacher Dashboard (create classes, register learner rosters, reopen documents)\n' +
-          '- "install": Download AMA_G AI (free PWA install on Windows, Android, iPhone, iPad — no card needed)\n' +
-          '- "roadmap": Early Access & Future Roadmap (v0.9.0 Early Access programme, feedback, problem reporting, planned pricing notice, upcoming coming-soon parent concepts)\n' +
+          '- "roadmap": Upcoming Features & Early Access (MP4 explainer video, teacher feature suggestions for needed changes, planned pricing notice, upcoming coming-soon parent concepts)\n' +
           '- "about": About the Creator (Lucas Amagola, K.S.S., Walvis Bay, Namibia)\n' +
           '- "settings": Settings (AI Narrator controls, replay Welcome, coach preferences)\n' +
           'CRITICAL ACCURACY RULES:\n' +
           '1. NEVER claim unbuilt Coming Soon features (like Parent Communication, Parent Portal, Online Parents Meetings, or Teacher-Controlled Classroom Parent Messaging) are active right now—always describe them honestly as Coming Soon / Planned.\n' +
           '2. NEVER tell a teacher you automatically submitted marks, deleted data, or edited student records for them—you only guide and open the right section.\n' +
           '3. In "live" or "voice" mode, keep replies natural, clear, conversational, and concise (2-5 sentences unless asked for step-by-step detail) so they sound great read aloud.\n' +
-          '4. If the teacher asks to do a task supported by one of the sections above (e.g., "I need to create a test for Grade 5", "scan marks", "lesson plan", "calculate marks", "guide me"), set navigateToTab to that section and provide a clear navigationLabel and concise tourSteps id ("test-tour", "scanner-tour", "excel-tour", "lesson-tour", "dashboard-tour", or "none").',
+          '4. If the teacher asks to do a task supported by one of the sections above (e.g., "I need to create a test for Grade 5", "scan marks", "lesson plan", "calculate marks", "guide me", "watch video", "upcoming features", "suggest a feature"), set navigateToTab to that section and provide a clear navigationLabel and concise tourSteps id ("test-tour", "scanner-tour", "excel-tour", "lesson-tour", "dashboard-tour", or "none").',
         input:
           `Interaction mode: ${safeMode}\nTeacher workspace summary: ${safeContext}\n\nConversation:\n${transcript}`,
         response_format: {
@@ -850,7 +847,6 @@ async function startServer() {
                   'tests',
                   'assistant',
                   'roadmap',
-                  'install',
                   'about',
                   'settings',
                 ],
@@ -969,16 +965,81 @@ async function startServer() {
   const httpServer = createServer(app);
 
   if (!isProduction) {
+    const disableHmr =
+      process.env.DISABLE_HMR === 'true' ||
+      Boolean(process.env.APP_URL?.includes('.run.app'));
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
         allowedHosts: true,
-        ws: {server: httpServer},
-        hmr: process.env.DISABLE_HMR === 'true' ? false : {server: httpServer},
+        ws: disableHmr ? false : {server: httpServer},
+        hmr: disableHmr ? false : true,
       },
       appType: 'spa',
     });
+
+    if (disableHmr) {
+      app.get('/@vite/client', (_req, res) => {
+        res.type('application/javascript');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(`
+const sheetsMap = new Map();
+let lastInsertedStyle;
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => { lastInsertedStyle = undefined; }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement('afterend', style);
+    }
+    lastInsertedStyle = style;
+  } else if (style.textContent !== content) {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const {search, hash} = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export class ErrorOverlay extends HTMLElement {}
+if (typeof customElements !== 'undefined' && !customElements.get('vite-error-overlay')) {
+  customElements.define('vite-error-overlay', ErrorOverlay);
+}
+`);
+      });
+    }
+
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');

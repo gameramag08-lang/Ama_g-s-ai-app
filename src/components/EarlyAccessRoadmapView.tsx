@@ -1,4 +1,4 @@
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -6,6 +6,8 @@ import {
   CalendarClock,
   CheckCircle2,
   Edit3,
+  Film,
+  Lightbulb,
   Lock,
   MessageSquareHeart,
   RotateCcw,
@@ -16,7 +18,13 @@ import {
   Users,
 } from 'lucide-react';
 import type {AppTab, PlannedPricingConfig} from '../types/ama';
-import {submitEarlyAccessFeedback} from '../lib/workspaceService';
+import {
+  loadMyFeatureSuggestions,
+  submitEarlyAccessFeedback,
+  submitFeatureSuggestion,
+  type FeatureSuggestionRecord,
+} from '../lib/workspaceService';
+import {ExplainerVideoPlayer} from './ExplainerVideoPlayer';
 
 interface EarlyAccessRoadmapViewProps {
   userId: string | null;
@@ -129,11 +137,11 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
     tab: 'companion',
   },
   {
-    id: 'av-pwa',
+    id: 'av-offline',
     stage: 'AVAILABLE NOW',
-    title: 'Free Multi-Device Install & Offline Queue Sync',
-    description: 'Installable PWA across Windows, Android, iPhone, and iPad with encrypted offline storage.',
-    tab: 'install',
+    title: 'Offline Workspace & Queue Sync',
+    description: 'Encrypted per-account local queue that syncs classroom changes back to the cloud automatically.',
+    tab: 'dashboard',
   },
   {
     id: 'dev-ocr',
@@ -182,7 +190,7 @@ const ROADMAP_ITEMS: RoadmapItem[] = [
     id: 'fv-innovations',
     stage: 'FUTURE VISION',
     title: 'More Educational Innovations',
-    description: 'Additional classroom workflow tools shaped directly by early-access educator feedback.',
+    description: 'Additional classroom workflow tools shaped directly by educator feature suggestions.',
   },
 ];
 
@@ -239,7 +247,7 @@ const FUTURE_CONCEPTS: FutureConceptDef[] = [
     title: 'More Educational Innovations',
     badge: 'FUTURE VISION · NOT ACTIVE',
     description:
-      'New smart teaching aids, term analytics, and regional curriculum workflows prioritized directly from feedback submitted by AMA_G AI educators.',
+      'New smart teaching aids, term analytics, and regional curriculum workflows prioritized directly from suggestions submitted by AMA_G AI educators.',
   },
 ];
 
@@ -248,7 +256,24 @@ const WHATS_NEW = [
   'Added Interactive Guided App Tour ("Guide Me Through the App") that switches sections and highlights controls step by step.',
   'Added Intelligent Teaching Coach check-ins with tailored workflow shortcuts and an option to turn motivational prompts off.',
   'Upgraded Workspace Hub with real document statistics, Recent Activity reopen/rename/delete, and pinned tools.',
-  'Fixed browser speech stability issues with a safe server-assisted Narrator engine and written captions.',
+  'Added Upcoming Features showcase with the narrated HD explainer MP4 video and Teacher Feature Suggestions.',
+];
+
+const SUGGESTION_AREAS = [
+  'Marks Scanner & OCR',
+  'Tests, Exams & Memos',
+  'Lesson Plan Layout & AI',
+  'Excel & Grade Calculations',
+  'Parent & School Features',
+  'AI Companion & Voice',
+  'Other App Change',
+] as const;
+
+const SUGGESTION_STARTERS = [
+  'Scan multiple mark sheet pages in one batch',
+  'Support custom school grading symbols and term weights',
+  'Import learner rosters straight from an Excel or CSV file',
+  'Allow parent homework & attendance acknowledgements',
 ];
 
 export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
@@ -261,6 +286,20 @@ export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
   const [pricing, setPricing] = useState<PlannedPricingConfig>(loadPricingConfig);
   const [editingPricing, setEditingPricing] = useState(false);
   const [pricingSavedMsg, setPricingSavedMsg] = useState('');
+
+  // Teacher Upcoming Feature Suggestions state
+  const [neededArea, setNeededArea] = useState<string>(SUGGESTION_AREAS[0]);
+  const [priority, setPriority] = useState<'Most Needed' | 'High Priority' | 'Helpful Improvement'>(
+    'Most Needed'
+  );
+  const [suggestionText, setSuggestionText] = useState('');
+  const [submittingSuggestion, setSubmittingSuggestion] = useState(false);
+  const [suggestionResult, setSuggestionResult] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
+  const [mySuggestions, setMySuggestions] = useState<FeatureSuggestionRecord[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
 
   // Feedback / Report a Problem state
   const [feedbackKind, setFeedbackKind] = useState<'feedback' | 'bug_report'>('feedback');
@@ -277,6 +316,28 @@ export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
     !userEmail ||
     userEmail.toLowerCase() === 'gameramag08@gmail.com' ||
     editingPricing;
+
+  useEffect(() => {
+    if (!isSignedIn || !userId) {
+      setMySuggestions([]);
+      return;
+    }
+    let active = true;
+    setLoadingSuggestions(true);
+    void loadMyFeatureSuggestions(userId)
+      .then((items) => {
+        if (active) setMySuggestions(items);
+      })
+      .catch((err) => {
+        console.error('Could not load saved suggestions:', err);
+      })
+      .finally(() => {
+        if (active) setLoadingSuggestions(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isSignedIn, userId]);
 
   const handleSavePricing = () => {
     if (typeof window !== 'undefined') {
@@ -302,6 +363,33 @@ export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
     );
     setFeedbackResult(null);
     setFeedbackOpen(true);
+  };
+
+  const handleSubmitSuggestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userId) return;
+    setSubmittingSuggestion(true);
+    setSuggestionResult(null);
+    try {
+      const saved = await submitFeatureSuggestion(userId, {
+        priority,
+        neededArea,
+        suggestion: suggestionText,
+      });
+      setMySuggestions((prev) => [saved, ...prev]);
+      setSuggestionText('');
+      setSuggestionResult({
+        type: 'ok',
+        text: 'Thank you! Your upcoming feature suggestion has been saved so Lucas Amagola can prioritize what teachers need most.',
+      });
+    } catch (err) {
+      setSuggestionResult({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not save suggestion right now.',
+      });
+    } finally {
+      setSubmittingSuggestion(false);
+    }
   };
 
   const handleSubmitFeedback = async (e: React.FormEvent) => {
@@ -351,36 +439,49 @@ export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
     }
   };
 
+  const scrollToSection = (id: string) => {
+    if (typeof document === 'undefined') return;
+    document.getElementById(id)?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  };
+
   return (
     <div className="space-y-8 max-w-6xl">
-      {/* 5. EARLY ACCESS PROGRAMME BANNER */}
+      {/* 1. UPCOMING FEATURES & EARLY ACCESS HEADER BANNER */}
       <section className="glass-obsidian glass-blue-glow rounded-3xl p-6 sm:p-8 space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/45 bg-sky-500/15 px-3 py-1 text-xs font-bold tracking-wide text-sky-200">
                 <Sparkles className="w-3.5 h-3.5" />
-                AMA_G AI – EARLY ACCESS
+                UPCOMING FEATURES &amp; EARLY ACCESS
               </span>
               <span className="rounded-lg border border-zinc-700 bg-black/60 px-2.5 py-1 text-xs font-mono-tabular text-zinc-300">
                 {pricing.earlyAccessVersion}
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight silver-text-gradient">
-              AMA_G AI – EARLY ACCESS PROGRAMME
+              AMA_G AI – Upcoming Features, Explainer Video &amp; Teacher Suggestions
             </h1>
             <p className="text-sm sm:text-base text-zinc-200 leading-relaxed max-w-3xl">
-              Welcome to the early access programme. AMA_G AI is actively being improved to support teachers better. You may share feedback or report issues anytime.
+              Watch our narrated MP4 walkthrough, preview upcoming tools for teachers and schools, and tell us directly what features or app changes you need most.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => handleOpenFeedback('feedback')}
+              onClick={() => scrollToSection('teacher-suggestions-section')}
               className="silver-cta inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs sm:text-sm font-semibold min-h-[44px] cursor-pointer"
             >
-              <MessageSquareHeart className="w-4 h-4" />
+              <Lightbulb className="w-4 h-4" />
+              Suggest a Feature
+            </button>
+            <button
+              type="button"
+              onClick={() => handleOpenFeedback('feedback')}
+              className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs sm:text-sm font-semibold text-zinc-100 hover:bg-zinc-800 min-h-[44px] cursor-pointer"
+            >
+              <MessageSquareHeart className="w-4 h-4 text-sky-300" />
               Share Feedback
             </button>
             <button
@@ -507,7 +608,326 @@ export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
         </div>
       </section>
 
-      {/* 6. PAID APPLICATION NOTICE & ADMIN-EDITABLE PRICING INFO */}
+      {/* 2. UPCOMING FEATURES + MP4 EXPLAINER VIDEO SECTION */}
+      <section
+        id="upcoming-features-section"
+        className="glass-obsidian glass-blue-glow rounded-3xl p-6 sm:p-8 space-y-7"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-zinc-800/80 pb-4">
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-amber-300/90 flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4" />
+              Upcoming Features · Video Walkthrough &amp; Coming Soon Concepts
+            </p>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white flex items-center gap-2.5">
+              <Film className="w-5 h-5 text-sky-300 shrink-0" />
+              <span>Upcoming Features &amp; Official Explainer Video (.mp4)</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-400 max-w-3xl">
+              Watch the complete MP4 explainer video covering every working tool and upcoming classroom innovation, then explore what is currently in development and planned next.
+            </p>
+          </div>
+        </div>
+
+        {/* MP4 Explainer Video Embedded Directly Inside Upcoming Features */}
+        <div className="rounded-2xl border border-sky-400/25 bg-black/55 p-5 sm:p-6">
+          <ExplainerVideoPlayer compact />
+        </div>
+
+        {/* Upcoming Concepts Grid */}
+        <div className="space-y-3">
+          <p className="text-xs font-semibold text-zinc-300">
+            Upcoming Capabilities · Display Only (Not Yet Active)
+          </p>
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {FUTURE_CONCEPTS.map((item) => (
+              <div
+                key={item.number}
+                className="rounded-2xl border border-zinc-800 bg-black/50 p-5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-tabular text-xs font-bold text-zinc-500">
+                      {item.number}
+                    </span>
+                    <span className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                      {item.badge}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    {item.number === '04' ? (
+                      <Lock className="w-4 h-4 text-amber-300 shrink-0" />
+                    ) : (
+                      <Users className="w-4 h-4 text-sky-300 shrink-0" />
+                    )}
+                    <span>{item.title}</span>
+                  </h3>
+                  <p className="text-xs text-zinc-300 leading-relaxed">{item.description}</p>
+                </div>
+
+                {item.highlight && (
+                  <div className="rounded-xl border border-zinc-700/80 bg-zinc-950/90 p-3 text-[11px] text-zinc-300 leading-relaxed flex items-start gap-2">
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
+                    <span>{item.highlight}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 3. TEACHER SUGGESTIONS FOR UPCOMING FEATURES ("WHAT DO YOU NEED MOST?") */}
+      <section
+        id="teacher-suggestions-section"
+        className="glass-obsidian glass-blue-glow rounded-3xl p-6 sm:p-8 space-y-6"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-zinc-800/80 pb-4">
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+              <Lightbulb className="w-4 h-4" />
+              Educator Input · Help Shape What We Build Next
+            </p>
+            <h2 className="text-xl sm:text-2xl font-extrabold text-white">
+              Teacher Suggestions for Upcoming Features
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-300 max-w-3xl">
+              Tell us what teachers need mostly and what changes are needed in AMA_G AI. Every suggestion is saved directly so upcoming updates solve real classroom challenges first.
+            </p>
+          </div>
+        </div>
+
+        {!isSignedIn ? (
+          <div className="rounded-2xl border border-sky-400/25 bg-black/55 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <h3 className="text-sm sm:text-base font-bold text-white">
+                Sign in to submit your feature suggestion
+              </h3>
+              <p className="text-xs sm:text-sm text-zinc-400">
+                Verified teacher accounts keep feature requests organized and prevent spam.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="silver-cta inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm font-semibold min-h-[44px] shrink-0 cursor-pointer"
+            >
+              Sign In with Google to Suggest
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmitSuggestion} className="space-y-5">
+            {/* Step 1: Area most needed */}
+            <div className="space-y-2.5">
+              <label className="block text-xs font-semibold text-zinc-200">
+                1. Which part of AMA_G AI needs new features or changes most?
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                {SUGGESTION_AREAS.map((area) => {
+                  const selected = neededArea === area;
+                  return (
+                    <button
+                      key={area}
+                      type="button"
+                      onClick={() => setNeededArea(area)}
+                      className={`text-left rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition cursor-pointer min-h-[42px] ${
+                        selected
+                          ? 'border-sky-400/60 bg-sky-500/15 text-white'
+                          : 'border-zinc-800 bg-black/45 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                      }`}
+                    >
+                      {area}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 2: Priority */}
+            <div className="space-y-2.5">
+              <label className="block text-xs font-semibold text-zinc-200">
+                2. How urgent is this feature or change for your teaching workflow?
+              </label>
+              <div className="flex flex-wrap gap-2.5">
+                {(['Most Needed', 'High Priority', 'Helpful Improvement'] as const).map((level) => {
+                  const selected = priority === level;
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setPriority(level)}
+                      className={`rounded-xl border px-4 py-2 text-xs font-semibold transition cursor-pointer min-h-[40px] ${
+                        selected
+                          ? 'border-zinc-200 bg-zinc-100 text-zinc-950'
+                          : 'border-zinc-800 bg-black/45 text-zinc-300 hover:border-zinc-600 hover:text-white'
+                      }`}
+                    >
+                      {level}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Step 3: Details + Quick Ideas */}
+            <div className="space-y-2.5">
+              <label htmlFor="teacher-suggestion-input" className="block text-xs font-semibold text-zinc-200">
+                3. Describe the upcoming feature or change you need most
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {SUGGESTION_STARTERS.map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    onClick={() =>
+                      setSuggestionText((prev) =>
+                        prev.trim() ? `${prev.trim()}\n${starter}` : starter
+                      )
+                    }
+                    className="rounded-lg border border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-[11px] text-zinc-300 hover:border-zinc-600 hover:text-white transition cursor-pointer"
+                  >
+                    + {starter}
+                  </button>
+                ))}
+              </div>
+              <textarea
+                id="teacher-suggestion-input"
+                rows={4}
+                required
+                value={suggestionText}
+                onChange={(e) => setSuggestionText(e.target.value)}
+                placeholder="Example: In the Marks Scanner, please let me scan two pages of one class roster and combine them into one Excel sheet automatically..."
+                className="w-full rounded-2xl border border-zinc-700 bg-zinc-950/90 p-3.5 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-sky-400/60"
+              />
+            </div>
+
+            {suggestionResult && (
+              <div
+                className={`rounded-xl border px-4 py-3 text-xs ${
+                  suggestionResult.type === 'ok'
+                    ? 'border-emerald-500/35 bg-emerald-950/40 text-emerald-200'
+                    : 'border-red-500/35 bg-red-950/40 text-red-200'
+                }`}
+              >
+                {suggestionResult.text}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-[11px] text-zinc-400">
+                Saved directly to your AMA_G AI educator suggestion log for Lucas Amagola.
+              </p>
+              <button
+                type="submit"
+                disabled={submittingSuggestion || !suggestionText.trim()}
+                className="silver-cta inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-xs sm:text-sm font-semibold min-h-[44px] cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-4 h-4" />
+                {submittingSuggestion ? 'Saving Suggestion...' : 'Submit Feature Suggestion'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Teacher's Submitted Suggestions List */}
+        {isSignedIn && (loadingSuggestions || mySuggestions.length > 0) && (
+          <div className="border-t border-zinc-800/80 pt-5 space-y-3">
+            <h3 className="text-xs font-semibold text-zinc-300">
+              Your Submitted Feature Suggestions ({mySuggestions.length})
+            </h3>
+            {loadingSuggestions ? (
+              <p className="text-xs text-zinc-500">Loading your saved suggestions...</p>
+            ) : (
+              <div className="grid sm:grid-cols-2 gap-3">
+                {mySuggestions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl border border-zinc-800 bg-black/50 p-4 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-sky-300">
+                        {item.neededArea}
+                      </span>
+                      <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold text-zinc-200">
+                        {item.priority}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap">
+                      {item.suggestion}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. INTERACTIVE ROADMAP */}
+      <section className="glass-obsidian rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold text-sky-300">Transparent Product Progress</p>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">Interactive Development Roadmap</h2>
+            <p className="text-xs text-zinc-400 mt-1">
+              Filter by stage to see what is working right now versus what is planned for future releases.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-black/60 border border-zinc-800">
+            {(
+              ['ALL', 'AVAILABLE NOW', 'IN DEVELOPMENT', 'COMING SOON', 'FUTURE VISION'] as const
+            ).map((stage) => (
+              <button
+                key={stage}
+                type="button"
+                onClick={() => setStageFilter(stage)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  stageFilter === stage
+                    ? 'bg-zinc-100 text-zinc-950'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                {stage === 'ALL' ? 'All Stages' : stage}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-2 gap-4">
+          {filteredRoadmap.map((item) => (
+            <div
+              key={item.id}
+              className="rounded-2xl border border-zinc-800 bg-black/50 p-5 flex flex-col justify-between gap-3"
+            >
+              <div className="space-y-2">
+                <span
+                  className={`inline-block rounded-lg border px-2.5 py-0.5 text-[10px] font-bold tracking-wide ${stageStyle(
+                    item.stage
+                  )}`}
+                >
+                  {item.stage}
+                </span>
+                <h3 className="text-sm sm:text-base font-bold text-white">{item.title}</h3>
+                <p className="text-xs text-zinc-300 leading-relaxed">{item.description}</p>
+              </div>
+
+              {item.tab && item.stage === 'AVAILABLE NOW' && (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab(item.tab!)}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300 hover:text-sky-200 w-fit pt-1 cursor-pointer"
+                >
+                  <span>Open Working Feature</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* 5. PAID APPLICATION NOTICE & ADMIN-EDITABLE PRICING INFO */}
       <section className="glass-obsidian rounded-3xl p-6 sm:p-8 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1.5">
@@ -652,124 +1072,6 @@ export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
         <p className="text-[11px] text-zinc-500">
           Early Access Notice: No payments, billing forms, or subscriptions are charged right now. Pricing plans will only take effect after full public release.
         </p>
-      </section>
-
-      {/* 7. THE FUTURE OF AMA_G AI – COMING SOON (STRICTLY NOT ACTIVE / DISPLAY ONLY) */}
-      <section className="glass-obsidian rounded-3xl p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-zinc-800/80 pb-4">
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-amber-300/90 flex items-center gap-1.5">
-              <CalendarClock className="w-4 h-4" />
-              Upcoming Vision · Display Only (Not Yet Active)
-            </p>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-white">
-              THE FUTURE OF AMA_G AI – COMING SOON
-            </h2>
-            <p className="text-xs sm:text-sm text-zinc-400 max-w-3xl">
-              Here is our long-term vision for connecting teachers and school communities thoughtfully. These capabilities are not active yet and contain zero live parent accounts or learner phone collection during Early Access.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {FUTURE_CONCEPTS.map((item) => (
-            <div
-              key={item.number}
-              className="rounded-2xl border border-zinc-800 bg-black/50 p-5 flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono-tabular text-xs font-bold text-zinc-500">
-                    {item.number}
-                  </span>
-                  <span className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200">
-                    {item.badge}
-                  </span>
-                </div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  {item.number === '04' ? (
-                    <Lock className="w-4 h-4 text-amber-300 shrink-0" />
-                  ) : (
-                    <Users className="w-4 h-4 text-sky-300 shrink-0" />
-                  )}
-                  <span>{item.title}</span>
-                </h3>
-                <p className="text-xs text-zinc-300 leading-relaxed">{item.description}</p>
-              </div>
-
-              {item.highlight && (
-                <div className="rounded-xl border border-zinc-700/80 bg-zinc-950/90 p-3 text-[11px] text-zinc-300 leading-relaxed flex items-start gap-2">
-                  <ShieldAlert className="w-3.5 h-3.5 text-amber-300 shrink-0 mt-0.5" />
-                  <span>{item.highlight}</span>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* 8. INTERACTIVE ROADMAP */}
-      <section className="glass-obsidian glass-blue-glow rounded-3xl p-6 sm:p-8 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold text-sky-300">Transparent Product Progress</p>
-            <h2 className="text-xl sm:text-2xl font-bold text-white">Interactive Development Roadmap</h2>
-            <p className="text-xs text-zinc-400 mt-1">
-              Filter by stage to see what is working right now versus what is planned for future releases.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5 p-1 rounded-xl bg-black/60 border border-zinc-800">
-            {(
-              ['ALL', 'AVAILABLE NOW', 'IN DEVELOPMENT', 'COMING SOON', 'FUTURE VISION'] as const
-            ).map((stage) => (
-              <button
-                key={stage}
-                type="button"
-                onClick={() => setStageFilter(stage)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                  stageFilter === stage
-                    ? 'bg-zinc-100 text-zinc-950'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {stage === 'ALL' ? 'All Stages' : stage}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid sm:grid-cols-2 gap-4">
-          {filteredRoadmap.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-2xl border border-zinc-800 bg-black/50 p-5 flex flex-col justify-between gap-3"
-            >
-              <div className="space-y-2">
-                <span
-                  className={`inline-block rounded-lg border px-2.5 py-0.5 text-[10px] font-bold tracking-wide ${stageStyle(
-                    item.stage
-                  )}`}
-                >
-                  {item.stage}
-                </span>
-                <h3 className="text-sm sm:text-base font-bold text-white">{item.title}</h3>
-                <p className="text-xs text-zinc-300 leading-relaxed">{item.description}</p>
-              </div>
-
-              {item.tab && item.stage === 'AVAILABLE NOW' && (
-                <button
-                  type="button"
-                  onClick={() => onNavigateTab(item.tab!)}
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300 hover:text-sky-200 w-fit pt-1 cursor-pointer"
-                >
-                  <span>Open Working Feature</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
       </section>
     </div>
   );

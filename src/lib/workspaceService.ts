@@ -132,6 +132,93 @@ export async function submitEarlyAccessFeedback(
   }
 }
 
+export interface FeatureSuggestionRecord {
+  id: string;
+  priority: string;
+  neededArea: string;
+  suggestion: string;
+  createdAtIso: string;
+}
+
+export async function submitFeatureSuggestion(
+  uid: string,
+  data: {
+    priority: 'Most Needed' | 'High Priority' | 'Helpful Improvement';
+    neededArea: string;
+    suggestion: string;
+  }
+): Promise<FeatureSuggestionRecord> {
+  const fbId = makeDocId('sug');
+  const safePriority = data.priority;
+  const safeSource = `Feature Suggestion · ${safePriority}`.slice(0, 60);
+  const safeArea = data.neededArea.trim().slice(0, 160) || 'General App Change';
+  const safeSuggestion = data.suggestion.trim().slice(0, 2000);
+  if (!safeSuggestion) {
+    throw new Error('Please describe the feature or change you need most.');
+  }
+
+  const fbPayload: Record<string, unknown> = {
+    ownerId: uid,
+    source: safeSource,
+    otherSource: safeArea,
+    opinion: safeSuggestion,
+    status: 'submitted',
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'feedback', fbId), fbPayload);
+    return {
+      id: fbId,
+      priority: safePriority,
+      neededArea: safeArea,
+      suggestion: safeSuggestion,
+      createdAtIso: new Date().toISOString(),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `feedback/${fbId}`);
+  }
+}
+
+export async function loadMyFeatureSuggestions(uid: string): Promise<FeatureSuggestionRecord[]> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return [];
+  }
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'feedback'), where('ownerId', '==', uid), limit(40))
+    );
+    const results: FeatureSuggestionRecord[] = [];
+    for (const d of snap.docs) {
+      const data = d.data() as {
+        source?: unknown;
+        otherSource?: unknown;
+        opinion?: unknown;
+        createdAt?: {toDate?: () => Date};
+      };
+      if (typeof data.source !== 'string' || !data.source.startsWith('Feature Suggestion')) {
+        continue;
+      }
+      const priority = data.source.replace(/^Feature Suggestion\s*·?\s*/i, '').trim() || 'Most Needed';
+      const createdAtIso =
+        typeof data.createdAt?.toDate === 'function'
+          ? data.createdAt.toDate().toISOString()
+          : '';
+      results.push({
+        id: d.id,
+        priority,
+        neededArea: typeof data.otherSource === 'string' && data.otherSource ? data.otherSource : 'General App Change',
+        suggestion: typeof data.opinion === 'string' ? data.opinion : '',
+        createdAtIso,
+      });
+    }
+    results.sort((a, b) => (b.createdAtIso || '').localeCompare(a.createdAtIso || ''));
+    return results;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'feedback');
+  }
+}
+
 export async function loadTeacherWorkspace(uid: string): Promise<{
   classes: Classroom[];
   learners: Learner[];

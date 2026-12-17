@@ -10,20 +10,20 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
-  Download,
   Edit3,
   Eye,
   EyeOff,
   FilePlus2,
   FileSpreadsheet,
   FileText,
+  Film,
   FolderOpen,
-  Laptop,
   LayoutDashboard,
   Lightbulb,
   Pin,
   PinOff,
   RefreshCw,
+  Rocket,
   RotateCcw,
   ScanLine,
   Search,
@@ -308,25 +308,25 @@ const PROJECT_PILLARS: ProjectPillar[] = [
     icon: FileText,
   },
   {
-    id: 'devices-tour',
-    tab: 'install',
-    label: '04 · Free Multi-Device App',
-    title: 'Install Free Across Windows, Android, iPhone & iPad',
+    id: 'upcoming-tour',
+    tab: 'roadmap',
+    label: '04 · Upcoming Features & Video',
+    title: 'Upcoming Features, Explainer Video (.mp4) & Teacher Suggestions',
     overview:
-      'Install AMA_G AI directly from your browser as a standalone app with no credit card or app store fees, complete with offline mark calculation and queue sync.',
+      'Watch the full narrated MP4 explainer video inside Upcoming Features, preview planned parent and classroom tools, and tell us which app changes or new features you need most.',
     steps: [
-      {step: 'Windows PC', title: 'Edge or Chrome Window', detail: 'Pins directly to your Desktop and Taskbar.'},
-      {step: 'Android', title: 'Full-Screen Mobile App', detail: 'Launches from your Home Screen with native camera.'},
-      {step: 'iPhone & iPad', title: 'Safari Add to Home Screen', detail: 'Opens edge-to-edge with the AMA_G AI icon.'},
+      {step: 'MP4 Video', title: 'Watch the Explainer Video', detail: 'Jump directly to any feature chapter or download the HD video.'},
+      {step: 'Coming Soon', title: 'Preview Planned Tools', detail: 'See parent communication, results privacy rules, and virtual meetings.'},
+      {step: 'Suggestions', title: 'Request Changes & Features', detail: 'Share what teachers need most to shape upcoming updates.'},
     ],
-    previewTitle: 'Platform Compatibility',
+    previewTitle: 'Upcoming Highlights',
     previewRows: [
-      {label: 'Cost to Install', value: 'Free · No Card Needed'},
+      {label: 'Explainer Video', value: 'HD MP4 Inside Upcoming Features'},
+      {label: 'Teacher Input', value: 'Feature Suggestions & Priority Voting'},
       {label: 'Offline Ready', value: 'Dashboard, Mark Calculator & Drafts'},
-      {label: 'Cloud Sync', value: 'Protected Google Account Sync'},
     ],
-    ctaLabel: 'Open Download Center',
-    icon: Laptop,
+    ctaLabel: 'Open Upcoming Features',
+    icon: Rocket,
   },
   {
     id: 'security-tour',
@@ -354,9 +354,9 @@ const PROJECT_PILLARS: ProjectPillar[] = [
 const PROJECT_FAQS = [
   {
     id: 'faq-free',
-    question: 'Is AMA_G AI free to share and install without a credit card?',
+    question: 'Is AMA_G AI free to use and share during Early Access?',
     answer:
-      'Yes. Anyone with your shared AMA_G AI link can open the app immediately or install it free on Windows PC, Android, iPhone, and iPad with no Visa card or store fee.',
+      'Yes. Educators can sign in, share the intro link with colleagues, watch the explainer video, and suggest upcoming features free with no card required.',
   },
   {
     id: 'faq-offline',
@@ -639,9 +639,8 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
       tab: AppTab;
     }[] = [
       {id: 'nav-companion', title: 'AMA_G AI Assistant', subtitle: 'AI Chat, Voice to Chat, Live Talking & Coach', tab: 'companion'},
-      {id: 'nav-roadmap', title: 'Early Access & Future Roadmap', subtitle: 'v0.9.0 updates, feedback & upcoming features', tab: 'roadmap'},
+      {id: 'nav-roadmap', title: 'Upcoming Features, Video & Suggestions', subtitle: 'MP4 explainer video, coming soon tools & teacher suggestions', tab: 'roadmap'},
       {id: 'nav-dashboard', title: 'Teacher Dashboard', subtitle: 'Classrooms & learner rosters', tab: 'dashboard'},
-      {id: 'nav-install', title: 'Download AMA_G AI', subtitle: 'Install on Windows, Android, iPhone, iPad', tab: 'install'},
       {id: 'nav-about', title: 'About Lucas Amagola', subtitle: 'Creator profile · K.S.S. · Walvis Bay', tab: 'about'},
       {id: 'nav-settings', title: 'Settings & Narrator', subtitle: 'Voice controls & welcome replay', tab: 'settings'},
     ];
@@ -1272,17 +1271,17 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
                     Explore How AMA_G AI Works
                   </h2>
                   <p className="text-xs sm:text-sm text-zinc-400 max-w-2xl">
-                    Select any workflow pillar to see how AMA_G AI supports grading, test creation, offline editing, and multi-device installation.
+                    Select any workflow pillar to see how AMA_G AI supports grading, test creation, offline editing, and upcoming classroom features.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => onChooseSection('install')}
-                    className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900/80 px-4 py-2.5 text-xs font-medium text-zinc-200 hover:bg-zinc-800 min-h-[42px] cursor-pointer"
+                    onClick={() => onChooseSection('roadmap')}
+                    className="silver-cta inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold min-h-[42px] cursor-pointer"
                   >
-                    <Download className="w-4 h-4" />
-                    Download Center
+                    <Film className="w-4 h-4" />
+                    Upcoming Features &amp; Video (.mp4)
                   </button>
                   <button
                     type="button"
@@ -1448,7 +1447,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
               An Educator Shared AMA_G AI With You
             </h2>
             <p className="text-xs sm:text-sm text-zinc-400 max-w-2xl leading-relaxed">
-              Explore the interactive workspace below to test mark scanning, spreadsheet calculation, test generation, lesson planning, and free multi-device installation.
+              Explore the interactive workspace below to test mark scanning, spreadsheet calculation, test generation, lesson planning, and upcoming educator features.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">

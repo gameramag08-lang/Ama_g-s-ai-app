@@ -210,7 +210,6 @@ function mapApiAction(raw: {
     'tests',
     'assistant',
     'roadmap',
-    'install',
     'about',
     'settings',
   ];
@@ -224,8 +223,7 @@ function mapApiAction(raw: {
     excel: 'Open Smart Mark Calculator',
     tests: 'Open AI Test Generator',
     assistant: 'Open Lesson Plan & AI Tools',
-    roadmap: 'Open Early Access & Roadmap',
-    install: 'Open Download Center',
+    roadmap: 'Open Upcoming Features & Suggestions',
     about: 'View About the Creator',
     settings: 'Open Settings',
   };

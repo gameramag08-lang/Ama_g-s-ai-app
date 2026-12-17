@@ -278,9 +278,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {onOpenRoadmap && (
         <section className="glass-obsidian rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
-            <h2 className="text-base font-bold text-white">AMA_G AI – Early Access &amp; Roadmap</h2>
+            <h2 className="text-base font-bold text-white">Upcoming Features, Video &amp; Teacher Suggestions</h2>
             <p className="text-xs sm:text-sm text-zinc-400">
-              Share feedback, report a problem, review planned future pricing, or inspect upcoming features.
+              Watch the explainer MP4 video, suggest upcoming features or needed changes, or review planned updates.
             </p>
           </div>
           <button
@@ -288,7 +288,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onClick={onOpenRoadmap}
             className="rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-xs font-semibold text-white hover:bg-zinc-800 min-h-[42px] cursor-pointer"
           >
-            Open Early Access &amp; Roadmap
+            Open Upcoming Features
           </button>
         </section>
       )}

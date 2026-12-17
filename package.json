@@ -3,6 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "description": "AMA_G AI Multi-Device Teaching & Assessment Suite",
+  "author": "Lucas Amagola",
   "main": "electron/main.cjs",
   "type": "module",
   "scripts": {

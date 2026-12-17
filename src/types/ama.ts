@@ -7,7 +7,6 @@ export type AppTab =
   | 'tests'
   | 'assistant'
   | 'roadmap'
-  | 'install'
   | 'about'
   | 'settings';
 

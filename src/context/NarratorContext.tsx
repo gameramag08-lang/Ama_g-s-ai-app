@@ -74,7 +74,7 @@ const DEFAULT_PREFS: NarratorPreferences = {
 const SECTION_SCRIPTS: Record<AppTab, {title: string; text: string}> = {
   launcher: {
     title: 'Workspace Hub Guide',
-    text: 'Welcome to the AMA_G AI Workspace Hub. Scroll sideways across the workflow cards or scroll down to choose what you would like to do: scan paper marks, build an Excel gradebook, generate a test paper, scan a lesson plan layout, open the AMA_G AI Assistant, or view Early Access.',
+    text: 'Welcome to the AMA_G AI Workspace Hub. Scroll sideways across the workflow cards or scroll down to choose what you would like to do: scan paper marks, build an Excel gradebook, generate a test paper, scan a lesson plan layout, open the AMA_G AI Assistant, or explore Upcoming Features.',
   },
   companion: {
     title: 'AMA_G AI Assistant Guide',
@@ -101,12 +101,8 @@ const SECTION_SCRIPTS: Record<AppTab, {title: string; text: string}> = {
     text: 'Inside AMA_G AI Teaching Tools, you can switch to the Smart Lesson Plan Photo Scanner to photograph or upload an existing printed, handwritten, PDF, or Word lesson plan. AMA_G AI preserves the exact tables, headings, and layout while letting you edit or generate a new lesson in the same format.',
   },
   roadmap: {
-    title: 'Early Access & Roadmap Guide',
-    text: 'Welcome to the AMA_G AI Early Access Programme. Read release updates, share feedback or report a problem, review future pricing plans, and preview upcoming features.',
-  },
-  install: {
-    title: 'Device Installation Guide',
-    text: 'On the Download AMA_G AI page, you can install AMA_G AI directly as a standalone app on Windows PC, Android, iPhone, or iPad completely free with no card or store account needed.',
+    title: 'Upcoming Features & Suggestions Guide',
+    text: 'Welcome to AMA_G AI Upcoming Features. Watch the full narrated MP4 explainer video, preview upcoming classroom tools, and tell us what features and app changes teachers need most.',
   },
   about: {
     title: 'About the Creator',

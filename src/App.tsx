@@ -3,7 +3,6 @@ import {onAuthStateChanged, signInWithPopup, signOut, type User} from 'firebase/
 import {
   Bot,
   Compass,
-  Download,
   FileSpreadsheet,
   FileText,
   Info,
@@ -32,7 +31,6 @@ import {
 } from './lib/workspaceService';
 import {clearPrivateOfflineData, getOfflineQueue, saveWorkspaceSnapshot} from './lib/offlineQueue';
 import {useOnlineStatus} from './hooks/useOnlineStatus';
-import {PWAInstallButton} from './components/PWAInstallButton';
 import {OfflineBanner} from './components/OfflineBanner';
 import {TeacherDashboard} from './components/TeacherDashboard';
 import {MarksScanner} from './components/MarksScanner';
@@ -43,7 +41,6 @@ import {CompanionAssistant} from './components/CompanionAssistant';
 import {EarlyAccessRoadmapView} from './components/EarlyAccessRoadmapView';
 import {GuidedTourOverlay} from './components/GuidedTourOverlay';
 import {getTourById, type TourDefinition} from './lib/appTours';
-import {InstallHub} from './components/InstallHub';
 import {ShareProjectModal} from './components/ShareProjectModal';
 import {WorkspaceLauncher} from './components/WorkspaceLauncher';
 import {WelcomeOverlay} from './components/WelcomeOverlay';
@@ -72,8 +69,7 @@ const NAV_ITEMS: {id: AppTab; label: string; shortLabel: string; icon: React.Com
   {id: 'excel', label: 'Excel Generator', shortLabel: 'Excel', icon: FileSpreadsheet},
   {id: 'tests', label: 'Test Generator', shortLabel: 'Tests', icon: FileText},
   {id: 'assistant', label: 'AI Tools & Lessons', shortLabel: 'AI Tools', icon: Sparkles},
-  {id: 'roadmap', label: 'Early Access & Roadmap', shortLabel: 'Early Access', icon: Rocket},
-  {id: 'install', label: 'Download AMA_G AI', shortLabel: 'Download', icon: Download},
+  {id: 'roadmap', label: 'Upcoming Features', shortLabel: 'Upcoming', icon: Rocket},
   {id: 'about', label: 'About the Creator', shortLabel: 'About', icon: Info},
   {id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings},
 ];
@@ -81,7 +77,6 @@ const NAV_ITEMS: {id: AppTab; label: string; shortLabel: string; icon: React.Com
 function getInitialTab(): AppTab {
   if (typeof window === 'undefined') return 'launcher';
   const tab = new URLSearchParams(window.location.search).get('tab');
-  if (tab === 'download') return 'install';
   if (
     tab === 'launcher' ||
     tab === 'companion' ||
@@ -91,7 +86,6 @@ function getInitialTab(): AppTab {
     tab === 'tests' ||
     tab === 'assistant' ||
     tab === 'roadmap' ||
-    tab === 'install' ||
     tab === 'about' ||
     tab === 'settings'
   ) {
@@ -115,6 +109,14 @@ export default function App() {
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    if (
+      params.get('intro') === '1' ||
+      params.get('welcome') === '1' ||
+      params.get('tab') === 'intro'
+    ) {
+      return true;
+    }
     return !window.localStorage.getItem('amag_welcome_seen_v1');
   });
   const [showReferralSurvey, setShowReferralSurvey] = useState(false);
@@ -314,6 +316,15 @@ export default function App() {
   const markWelcomeSeen = () => {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem('amag_welcome_seen_v1', '1');
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('intro') || params.has('welcome') || params.get('tab') === 'intro') {
+        params.delete('intro');
+        params.delete('welcome');
+        if (params.get('tab') === 'intro') params.delete('tab');
+        const nextQs = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQs ? `?${nextQs}` : ''}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
     }
     setShowWelcome(false);
   };
@@ -513,7 +524,6 @@ export default function App() {
   }
 
   if (!user) {
-    const showDownloadPage = activeTab === 'install';
     const showAboutPage = activeTab === 'about';
     const showSettingsPage = activeTab === 'settings';
     const showRoadmapPage = activeTab === 'roadmap';
@@ -552,15 +562,7 @@ export default function App() {
                 activeTab === 'roadmap' ? 'text-white border-b border-zinc-200' : 'hover:text-zinc-200'
               }`}
             >
-              Early Access
-            </button>
-            <button
-              onClick={() => setActiveTab('install')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeTab === 'install' ? 'text-white border-b border-zinc-200' : 'hover:text-zinc-200'
-              }`}
-            >
-              Download
+              Upcoming Features
             </button>
             <button
               onClick={() => setActiveTab('about')}
@@ -590,7 +592,6 @@ export default function App() {
               <Share2 className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Share</span>
             </button>
-            <PWAInstallButton onOpenInstallCenter={() => setActiveTab('install')} />
             <button
               onClick={handleSignIn}
               className="silver-cta inline-flex items-center justify-center rounded-xl px-4 py-2 text-xs sm:text-sm font-semibold min-h-[40px] whitespace-nowrap shrink-0 cursor-pointer"
@@ -607,13 +608,7 @@ export default function App() {
           onSyncNow={handleSyncNow}
         />
 
-        {showDownloadPage ? (
-          <main className="flex-1 max-w-[1280px] w-full mx-auto p-4 sm:p-8">
-            <div key="guest-install" className="animate-view-enter">
-              <InstallHub />
-            </div>
-          </main>
-        ) : showRoadmapPage ? (
+        {showRoadmapPage ? (
           <main className="flex-1 max-w-[1280px] w-full mx-auto p-4 sm:p-8">
             <div key="guest-roadmap" className="animate-view-enter">
               <EarlyAccessRoadmapView
@@ -621,7 +616,7 @@ export default function App() {
                 isSignedIn={false}
                 onSignIn={handleSignIn}
                 onNavigateTab={(tab) => {
-                  if (tab === 'install' || tab === 'about' || tab === 'settings' || tab === 'launcher' || tab === 'roadmap') {
+                  if (tab === 'about' || tab === 'settings' || tab === 'launcher' || tab === 'roadmap') {
                     setActiveTab(tab);
                   } else {
                     setPendingTabAfterAuth(tab);
@@ -671,7 +666,7 @@ export default function App() {
                 coachEnabled={coachEnabled}
                 onStartTour={handleStartTour}
                 onChooseSection={(tab, opts) => {
-                  if (tab === 'install' || tab === 'about' || tab === 'settings' || tab === 'launcher' || tab === 'roadmap') {
+                  if (tab === 'about' || tab === 'settings' || tab === 'launcher' || tab === 'roadmap') {
                     setActiveTab(tab);
                   } else {
                     if (opts?.testFocus) setTestFocusMode(opts.testFocus);
@@ -699,7 +694,7 @@ export default function App() {
                 onClick={() => setActiveTab('roadmap')}
                 className="text-sky-300 hover:text-sky-200 transition cursor-pointer"
               >
-                Early Access &amp; Roadmap
+                Upcoming Features &amp; Suggestions
               </button>
               <button
                 type="button"
@@ -707,13 +702,6 @@ export default function App() {
                 className="hover:text-white transition cursor-pointer"
               >
                 About the Creator
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('install')}
-                className="hover:text-white transition cursor-pointer"
-              >
-                Download AMA_G AI
               </button>
               <button
                 type="button"
@@ -791,10 +779,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveTab('roadmap')}
-              title="AMA_G AI Early Access & Roadmap"
+              title="AMA_G AI Upcoming Features & Suggestions"
               className="hidden sm:inline-flex items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/20 transition cursor-pointer"
             >
-              Early Access
+              Upcoming Features
             </button>
           </div>
 
@@ -815,7 +803,7 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: Narrator + Share + Install action + Sign out */}
+          {/* Zone 3: Narrator + Share + Sign out */}
           <div className="flex items-center gap-2 shrink-0">
             <NarratorSpeakerButton />
             <button
@@ -826,7 +814,6 @@ export default function App() {
               <Share2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Share</span>
             </button>
-            <PWAInstallButton onOpenInstallCenter={() => setActiveTab('install')} />
             <button
               onClick={handleSignOut}
               title={`Sign out (${user.email})`}
@@ -1008,8 +995,6 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'install' && <InstallHub />}
-
             {activeTab === 'about' && <AboutCreatorView />}
 
             {activeTab === 'settings' && (
@@ -1040,7 +1025,7 @@ export default function App() {
               onClick={() => setActiveTab('roadmap')}
               className="text-sky-300 hover:text-sky-200 transition cursor-pointer"
             >
-              Early Access &amp; Roadmap
+              Upcoming Features &amp; Suggestions
             </button>
             <button
               type="button"

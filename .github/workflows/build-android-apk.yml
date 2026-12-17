@@ -3,6 +3,11 @@ name: Build AMA_G AI Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      app_host:
+        description: 'Live HTTPS domain (e.g. ama-g-ai.onrender.com) without https://'
+        required: false
+        default: ''
   push:
     branches:
       - main
@@ -26,6 +31,30 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+
+      - name: Update twa-manifest host if custom domain provided
+        if: ${{ inputs.app_host != '' }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const host = process.env.APP_HOST.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+            const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
+            const oldHost = m.host;
+            m.host = host;
+            m.iconUrl = m.iconUrl.replace(oldHost, host);
+            m.maskableIconUrl = m.maskableIconUrl.replace(oldHost, host);
+            m.fullScopeUrl = "https://" + host + "/";
+            if (Array.isArray(m.shortcuts)) {
+              m.shortcuts = m.shortcuts.map(s => ({
+                ...s,
+                url: s.url.replace(oldHost, host),
+                chosenIconUrl: s.chosenIconUrl.replace(oldHost, host),
+              }));
+            }
+            fs.writeFileSync("twa-manifest.json", JSON.stringify(m, null, 2));
+          '
+        env:
+          APP_HOST: ${{ inputs.app_host }}
 
       - name: Install Bubblewrap CLI
         run: npm install -g @bubblewrap/cli

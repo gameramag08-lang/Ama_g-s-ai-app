@@ -84,7 +84,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist: [/^\/api\//, /\.mp4$/i],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
@@ -157,7 +157,13 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: process.env.DISABLE_HMR !== 'true',
+      hmr:
+        process.env.DISABLE_HMR !== 'true' &&
+        !process.env.APP_URL?.includes('.run.app'),
+      ...(process.env.DISABLE_HMR === 'true' ||
+      process.env.APP_URL?.includes('.run.app')
+        ? {ws: false as const}
+        : {}),
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

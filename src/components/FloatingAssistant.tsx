@@ -252,7 +252,7 @@ export const FloatingAssistant: React.FC<FloatingAssistantProps> = ({
     if (!recommendedAction) return;
     if (
       !isSignedIn &&
-      recommendedAction.tab !== 'install' &&
+      recommendedAction.tab !== 'roadmap' &&
       recommendedAction.tab !== 'about' &&
       recommendedAction.tab !== 'settings' &&
       recommendedAction.tab !== 'launcher'

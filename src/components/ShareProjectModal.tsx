@@ -9,8 +9,10 @@ interface ShareProjectModalProps {
   onPreviewSharedExperience: (targetTab: AppTab) => void;
 }
 
+type ShareTargetId = AppTab | 'intro';
+
 interface ShareTargetOption {
-  id: AppTab;
+  id: ShareTargetId;
   label: string;
   headline: string;
   summary: string;
@@ -18,18 +20,25 @@ interface ShareTargetOption {
 
 const SHARE_TARGETS: ShareTargetOption[] = [
   {
-    id: 'launcher',
-    label: 'Full Project Tour & Hub',
-    headline: 'AMA_G AI — Teaching & Assessment Suite',
+    id: 'intro',
+    label: 'AMA_G AI Intro (Welcome Page)',
+    headline: 'Welcome to AMA_G AI — Your Intelligent Teaching Assistant',
     summary:
-      'Interactive overview of AMA_G AI: scan paper marks with your camera, generate dynamic Excel gradebooks, build curriculum tests, and install free on Windows, Android, iPhone, and iPad.',
+      'Opens directly on the full AMA_G AI welcome introduction explaining marks scanning, test & memo creation, lesson plans, and classroom workflows.',
   },
   {
-    id: 'install',
-    label: 'Free Device Installation Page',
-    headline: 'Install AMA_G AI Free on Windows, Android, iPhone & iPad',
+    id: 'launcher',
+    label: 'Workspace Hub & Tour',
+    headline: 'AMA_G AI — Teaching & Assessment Suite',
     summary:
-      'Step-by-step standalone app installation with offline gradebook support—no app store fees or card required.',
+      'Interactive overview of AMA_G AI: scan paper marks with your camera, generate dynamic Excel gradebooks, build curriculum tests, and save lesson layouts.',
+  },
+  {
+    id: 'roadmap',
+    label: 'Upcoming Features, Video & Suggestions',
+    headline: 'AMA_G AI Upcoming Features, Explainer Video & Teacher Suggestions',
+    summary:
+      'Watch the narrated AMA_G AI explainer MP4 video, explore upcoming features, and suggest what changes you need most.',
   },
   {
     id: 'scanner',
@@ -37,13 +46,6 @@ const SHARE_TARGETS: ShareTargetOption[] = [
     headline: 'AMA_G AI Optical Marks Scanner',
     summary:
       'Capture printed or handwritten paper mark sheets using your phone or desktop camera and export straight to Excel.',
-  },
-  {
-    id: 'excel',
-    label: 'Dynamic Excel Generator',
-    headline: 'AMA_G AI Excel Gradebook Studio',
-    summary:
-      'Build formula-ready .xlsx gradebooks and PDF reports with automatic averages, pass rates, and offline draft protection.',
   },
   {
     id: 'tests',
@@ -63,18 +65,20 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
   onClose,
   onPreviewSharedExperience,
 }) => {
-  const normalizedInitial = SHARE_TARGETS.some((t) => t.id === initialTab)
-    ? initialTab
-    : 'launcher';
-  const [selectedTarget, setSelectedTarget] = useState<AppTab>(normalizedInitial);
+  const resolveInitialTarget = (tab: AppTab): ShareTargetId => {
+    if (tab === 'launcher') return 'intro';
+    return SHARE_TARGETS.some((t) => t.id === tab) ? tab : 'intro';
+  };
+
+  const [selectedTarget, setSelectedTarget] = useState<ShareTargetId>(() =>
+    resolveInitialTarget(initialTab)
+  );
   const [copiedMode, setCopiedMode] = useState<'url' | 'invite' | null>(null);
   const [shareFeedback, setShareFeedback] = useState('');
 
   useEffect(() => {
     if (isOpen) {
-      setSelectedTarget(
-        SHARE_TARGETS.some((t) => t.id === initialTab) ? initialTab : 'launcher'
-      );
+      setSelectedTarget(resolveInitialTarget(initialTab));
       setCopiedMode(null);
       setShareFeedback('');
     }
@@ -99,6 +103,9 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
       !window.location.origin.includes('localhost')
         ? window.location.origin
         : PUBLIC_FALLBACK_URL;
+    if (activeTarget.id === 'intro') {
+      return `${baseUrl}/?intro=1`;
+    }
     const params = new URLSearchParams();
     params.set('tab', activeTarget.id);
     params.set('intro', '1');
@@ -163,7 +170,7 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
               Share an Interactive Project Link
             </h2>
             <p className="text-xs sm:text-sm text-zinc-400">
-              Anyone opening this link gets an interactive walkthrough explaining AMA_G AI and free installation options.
+              Anyone opening this link gets an interactive walkthrough explaining AMA_G AI and upcoming features.
             </p>
           </div>
           <button
@@ -213,7 +220,9 @@ export const ShareProjectModal: React.FC<ShareProjectModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onPreviewSharedExperience(activeTarget.id);
+                  onPreviewSharedExperience(
+                    activeTarget.id === 'intro' ? 'launcher' : activeTarget.id
+                  );
                   onClose();
                 }}
                 className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-300 hover:text-white cursor-pointer"
