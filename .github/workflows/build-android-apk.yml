@@ -79,6 +79,9 @@ jobs:
       - name: Configure Bubblewrap SDK paths
         run: |
           mkdir -p ~/.bubblewrap
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls -la "$ANDROID_HOME"
           cat <<EOF > ~/.bubblewrap/config.json
           {
             "jdkPath": "$JAVA_HOME",
