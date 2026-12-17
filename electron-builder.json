@@ -1,0 +1,22 @@
+{
+  "appId": "ai.amag.desktop",
+  "productName": "AMA_G AI",
+  "directories": {
+    "output": "release-desktop"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "public/**/*"
+  ],
+  "win": {
+    "target": ["nsis"],
+    "icon": "public/pwa-512x512.png"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true
+  }
+}

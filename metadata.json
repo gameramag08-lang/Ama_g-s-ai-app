@@ -1,0 +1,6 @@
+{
+  "name": "AMA_G AI",
+  "description": "Multi-device AI teaching suite with optical marks scanner, dynamic Excel workbook generator, test creator, and offline-ready teacher dashboard.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

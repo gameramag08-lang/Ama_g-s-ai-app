@@ -1,0 +1,70 @@
+name: Build AMA_G AI Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Bubblewrap CLI
+        run: npm install -g @bubblewrap/cli
+
+      - name: Generate temporary Android release keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore ./android.keystore \
+            -alias amag \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass amagbuild123 \
+            -keypass amagbuild123 \
+            -dname "CN=AMA_G AI, OU=Education, O=AMA_G AI, L=Walvis Bay, S=Erongo, C=NA"
+
+      - name: Configure Bubblewrap SDK paths
+        run: |
+          mkdir -p ~/.bubblewrap
+          cat <<EOF > ~/.bubblewrap/config.json
+          {
+            "jdkPath": "$JAVA_HOME",
+            "androidSdkPath": "$ANDROID_HOME"
+          }
+          EOF
+
+      - name: Generate Android Gradle project & build APK
+        run: |
+          npx @bubblewrap/cli update --skipPwaValidation
+          yes | npx @bubblewrap/cli build \
+            --skipPwaValidation \
+            --signingKeyPath=./android.keystore \
+            --signingKeyAlias=amag \
+            --signingKeyPassword=amagbuild123 \
+            --signingKeystorePassword=amagbuild123
+
+      - name: Upload AMA_G AI APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMA_G-AI-Android-APK
+          path: |
+            app-release-signed.apk
+            app-release-bundle.aab
+          if-no-files-found: warn

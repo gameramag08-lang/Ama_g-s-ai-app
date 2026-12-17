@@ -1,0 +1,58 @@
+{
+  "packageId": "ai.amag.teaching.suite",
+  "host": "ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app",
+  "name": "AMA_G AI",
+  "launcherName": "AMA_G",
+  "display": "standalone",
+  "themeColor": "#09090B",
+  "themeColorDark": "#050507",
+  "navigationColor": "#050507",
+  "navigationColorDark": "#050507",
+  "navigationDividerColor": "#18181B",
+  "navigationDividerColorDark": "#18181B",
+  "backgroundColor": "#050507",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-512x512.png",
+  "maskableIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-maskable-512x512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "amag"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [
+    {
+      "name": "Marks Scanner",
+      "shortName": "Scanner",
+      "url": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/?tab=scanner",
+      "chosenIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-192x192.png"
+    },
+    {
+      "name": "Excel Generator",
+      "shortName": "Excel",
+      "url": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/?tab=excel",
+      "chosenIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-192x192.png"
+    },
+    {
+      "name": "Test Generator",
+      "shortName": "Tests",
+      "url": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/?tab=tests",
+      "chosenIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-192x192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/",
+  "minSdkVersion": 21,
+  "orientation": "default",
+  "fingerprints": []
+}

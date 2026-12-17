@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="obsidianBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#18181b" />
+      <stop offset="45%" stop-color="#09090b" />
+      <stop offset="100%" stop-color="#020203" />
+    </linearGradient>
+    <linearGradient id="glassSheen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18" />
+      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.03" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.35" />
+    </linearGradient>
+    <linearGradient id="silverMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="35%" stop-color="#e4e4e7" />
+      <stop offset="65%" stop-color="#a1a1aa" />
+      <stop offset="100%" stop-color="#f4f4f5" />
+    </linearGradient>
+    <linearGradient id="silverEdge" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55" />
+      <stop offset="50%" stop-color="#a1a1aa" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.4" />
+    </linearGradient>
+  </defs>
+
+  <!-- Glossy Obsidian Frame -->
+  <rect width="512" height="512" rx="112" fill="url(#obsidianBg)" />
+  <rect x="6" y="6" width="500" height="500" rx="106" fill="none" stroke="url(#silverEdge)" stroke-width="4" />
+  <path d="M 112 10 L 400 10 C 460 10 502 52 502 112 L 502 220 C 370 170 142 170 10 220 L 10 112 C 10 52 52 10 112 10 Z" fill="url(#glassSheen)" />
+
+  <!-- Futuristic Brushed Silver A-Prism AI Emblem -->
+  <g transform="translate(256, 206)">
+    <!-- Outer A-Prism -->
+    <path d="M 0 -118 L 106 86 L 68 86 L 44 38 L -44 38 L -68 86 L -106 86 Z M 0 -46 L -28 10 L 28 10 Z" fill="url(#silverMetal)" />
+    <!-- Precision Neural Circuit Crest -->
+    <line x1="0" y1="-118" x2="0" y2="-136" stroke="#e4e4e7" stroke-width="4" stroke-linecap="round" />
+    <circle cx="0" cy="-142" r="7" fill="#ffffff" />
+    <line x1="-58" y1="-4" x2="-92" y2="-24" stroke="#d4d4d8" stroke-width="3.5" stroke-linecap="round" />
+    <circle cx="-98" cy="-27" r="6" fill="#e4e4e7" />
+    <line x1="58" y1="-4" x2="92" y2="-24" stroke="#d4d4d8" stroke-width="3.5" stroke-linecap="round" />
+    <circle cx="98" cy="-27" r="6" fill="#e4e4e7" />
+    <!-- Inner Geometric Facet Accent -->
+    <polygon points="0,-46 -18,-10 18,-10" fill="#09090b" opacity="0.4" />
+  </g>
+
+  <!-- Clean Official Typography: AMA_G AI -->
+  <text x="256" y="382" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="60" font-weight="800" letter-spacing="4" fill="url(#silverMetal)">AMA_G</text>
+  <rect x="196" y="402" width="120" height="36" rx="18" fill="#18181b" stroke="#a1a1aa" stroke-width="2" />
+  <text x="256" y="427" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="6" fill="#f4f4f5">AI</text>
+</svg>
