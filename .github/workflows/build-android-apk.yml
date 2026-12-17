@@ -44,14 +44,17 @@ jobs:
             console.log("Android manifest checks passed.");
           '
 
-      - name: Install Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
 
+      - name: Install required Android packages
+        run: |
+          sdkmanager --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+  
+    
       - name: Check Android SDK installation
         run: |
           echo "ANDROID_HOME=$ANDROID_HOME"
