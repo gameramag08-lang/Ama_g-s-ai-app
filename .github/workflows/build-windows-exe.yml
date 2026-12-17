@@ -1,0 +1,65 @@
+
+name: Build AMA_G AI Windows EXE
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: "Your deployed AMA_G AI Render URL"
+        required: true
+        type: string
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Download project
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check Render URL
+        shell: pwsh
+        env:
+          APP_URL: ${{ inputs.app_url }}
+        run: |
+          node -e "const u = new URL(process.env.APP_URL); if (u.protocol !== 'https:') throw new Error('Use an HTTPS Render URL');"
+
+      - name: Configure desktop app URL
+        shell: pwsh
+        env:
+          APP_URL: ${{ inputs.app_url }}
+        run: |
+          $path = "electron/main.cjs"
+          $content = Get-Content -Path $path -Raw
+          $pattern = "const DEFAULT_APP_URL\s*=\s*'[^']*';"
+          if ($content -notmatch $pattern) {
+            throw "Could not find the default app URL in electron/main.cjs"
+          }
+          $replacement = "const DEFAULT_APP_URL = '$env:APP_URL';"
+          $content = [regex]::Replace($content, $pattern, $replacement, 1)
+          Set-Content -Path $path -Value $content -NoNewline -Encoding utf8
+
+      - name: Install project dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: Install Electron tools
+        run: npm install --no-save --no-package-lock --legacy-peer-deps electron electron-builder
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Build Windows installer
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: AMA_G-AI-Windows-EXE
+          path: release-desktop/*.exe
+          if-no-files-found: error
+          retention-days: 7
