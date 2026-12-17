@@ -1,6 +1,7 @@
+
 {
   "packageId": "ai.amag.teaching.suite",
-  "host": "ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app",
+  "host": "amag-ai.onrender.com",
   "name": "AMA_G AI",
   "launcherName": "AMA_G",
   "display": "standalone",
@@ -8,13 +9,13 @@
   "themeColorDark": "#050507",
   "navigationColor": "#050507",
   "navigationColorDark": "#050507",
-  "navigationDividerColor": "#18181B",
-  "navigationDividerColorDark": "#18181B",
+  "navigationDividerColor": "#18181Z",
+  "navigationDividerColorDark": "#050507",
   "backgroundColor": "#050507",
   "enableNotifications": true,
   "startUrl": "/",
-  "iconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-512x512.png",
-  "maskableIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-maskable-512x512.png",
+  "iconUrl": "https://amag-ai.onrender.com/pwa-512x512.png",
+  "maskableIconUrl": "https://amag-ai.onrender.com/pwa-maskable-512x512.png",
   "splashScreenFadeOutDuration": 300,
   "signingKey": {
     "path": "./android.keystore",
@@ -26,20 +27,20 @@
     {
       "name": "Marks Scanner",
       "shortName": "Scanner",
-      "url": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/?tab=scanner",
-      "chosenIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-192x192.png"
+      "url": "https://amag-ai.onrender.com/?tab=scanner",
+      "chosenIconUrl": "https://amag-ai.onrender.com/pwa-192x192.png"
     },
     {
       "name": "Excel Generator",
       "shortName": "Excel",
-      "url": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/?tab=excel",
-      "chosenIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-192x192.png"
+      "url": "https://amag-ai.onrender.com/?tab=excel",
+      "chosenIconUrl": "https://amag-ai.onrender.com/pwa-192x192.png"
     },
     {
       "name": "Test Generator",
       "shortName": "Tests",
-      "url": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/?tab=tests",
-      "chosenIconUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/pwa-192x192.png"
+      "url": "https://amag-ai.onrender.com/?tab=tests",
+      "chosenIconUrl": "https://amag-ai.onrender.com/pwa-192x192.png"
     }
   ],
   "generatorApp": "bubblewrap-cli",
@@ -51,7 +52,7 @@
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
-  "fullScopeUrl": "https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app/",
+  "fullScopeUrl": "https://amag-ai.onrender.com/",
   "minSdkVersion": 21,
   "orientation": "default",
   "fingerprints": []
