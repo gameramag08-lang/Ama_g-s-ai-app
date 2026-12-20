@@ -238,6 +238,9 @@ export const FloatingAssistant: React.FC<FloatingAssistantProps> = ({
           prompt: `Briefly answer this teacher workflow question in 2-3 clear sentences and mention which AMA_G AI tool helps: ${trimmed}`,
         }),
       });
+      if (!res.ok) {
+        throw new Error(`Assistant request failed (${res.status})`);
+      }
       const data = (await res.json()) as {reply?: string};
       setAnswerText(data.reply || route.fallbackReply);
       setInput('');

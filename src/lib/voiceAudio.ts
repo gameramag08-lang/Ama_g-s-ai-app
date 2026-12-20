@@ -60,7 +60,12 @@ export class PcmVoiceQueue {
     const ctx = this.ensureContext();
     if (!this.gainNode) return;
 
-    const binary = atob(base64Chunk);
+    let binary = '';
+    try {
+      binary = atob(base64Chunk);
+    } catch {
+      return;
+    }
     const byteLen = binary.length;
     if (byteLen === 0) return;
 

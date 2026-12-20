@@ -107,6 +107,7 @@ export default function App() {
     return params.get('intro') === '1' || params.get('shared') === '1';
   });
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [welcomeInitialVideo, setWelcomeInitialVideo] = useState<'tutorial' | 'early_access'>('tutorial');
   const [showWelcome, setShowWelcome] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const params = new URLSearchParams(window.location.search);
@@ -119,6 +120,10 @@ export default function App() {
     }
     return !window.localStorage.getItem('amag_welcome_seen_v1');
   });
+  const openIntroVideo = (which: 'tutorial' | 'early_access') => {
+    setWelcomeInitialVideo(which);
+    setShowWelcome(true);
+  };
   const [showReferralSurvey, setShowReferralSurvey] = useState(false);
   const [hasAnsweredSurvey, setHasAnsweredSurvey] = useState(false);
 
@@ -254,6 +259,8 @@ export default function App() {
       if (result.synced > 0) {
         await refreshWorkspace(user.uid);
       }
+    } catch (err) {
+      console.error('Offline sync error:', err);
     } finally {
       setIsSyncing(false);
     }
@@ -640,7 +647,7 @@ export default function App() {
                 hasAnsweredSurvey={false}
                 coachEnabled={coachEnabled}
                 onToggleCoachEnabled={handleToggleCoachEnabled}
-                onReplayWelcome={() => setShowWelcome(true)}
+                onReplayWelcome={() => openIntroVideo('tutorial')}
                 onOpenAboutCreator={() => setActiveTab('about')}
                 onOpenRoadmap={() => setActiveTab('roadmap')}
               />
@@ -665,6 +672,7 @@ export default function App() {
                 aiNotes={[]}
                 coachEnabled={coachEnabled}
                 onStartTour={handleStartTour}
+                onOpenIntroVideo={openIntroVideo}
                 onChooseSection={(tab, opts) => {
                   if (tab === 'about' || tab === 'settings' || tab === 'launcher' || tab === 'roadmap') {
                     setActiveTab(tab);
@@ -736,8 +744,13 @@ export default function App() {
 
         <WelcomeOverlay
           isOpen={showWelcome}
+          initialVideo={welcomeInitialVideo}
           onStartJourney={handleWelcomeStartJourney}
           onExploreApp={markWelcomeSeen}
+          onOpenRoadmap={() => {
+            markWelcomeSeen();
+            setActiveTab('roadmap');
+          }}
         />
 
         <ShareProjectModal
@@ -889,6 +902,7 @@ export default function App() {
                 onDeleteNote={handleDeleteNote}
                 coachEnabled={coachEnabled}
                 onStartTour={handleStartTour}
+                onOpenIntroVideo={openIntroVideo}
                 onSignIn={handleSignIn}
                 onOpenShareModal={() => setIsShareModalOpen(true)}
                 onDismissSharedBanner={() => setIsSharedVisit(false)}
@@ -1003,7 +1017,7 @@ export default function App() {
                 hasAnsweredSurvey={hasAnsweredSurvey}
                 coachEnabled={coachEnabled}
                 onToggleCoachEnabled={handleToggleCoachEnabled}
-                onReplayWelcome={() => setShowWelcome(true)}
+                onReplayWelcome={() => openIntroVideo('tutorial')}
                 onOpenAboutCreator={() => setActiveTab('about')}
                 onOpenRoadmap={() => setActiveTab('roadmap')}
                 onOpenSurvey={() => setShowReferralSurvey(true)}
@@ -1095,8 +1109,13 @@ export default function App() {
 
       <WelcomeOverlay
         isOpen={showWelcome}
+        initialVideo={welcomeInitialVideo}
         onStartJourney={handleWelcomeStartJourney}
         onExploreApp={markWelcomeSeen}
+        onOpenRoadmap={() => {
+          markWelcomeSeen();
+          setActiveTab('roadmap');
+        }}
       />
 
       <ReferralSurveyModal

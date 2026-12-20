@@ -1476,6 +1476,11 @@ async function startServer() {
     }
   });
 
+  // Return structured JSON 404 for any unmatched API route instead of SPA index.html
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({error: 'API route not found.'});
+  });
+
   const httpServer = createServer(app);
 
   if (!isProduction) {

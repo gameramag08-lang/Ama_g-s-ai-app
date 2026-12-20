@@ -118,8 +118,8 @@ export function exportMarksToPdf(params: {
       y = 54;
     }
     const pct = row.maxScore > 0 ? ((row.score / row.maxScore) * 100).toFixed(1) : '0.0';
-    doc.text(row.studentCode.slice(0, 14), 40, y);
-    doc.text(row.studentName.slice(0, 34), 120, y);
+    doc.text(String(row.studentCode ?? '').slice(0, 14), 40, y);
+    doc.text(String(row.studentName ?? '').slice(0, 34), 120, y);
     doc.text(`${row.score} / ${row.maxScore}`, 350, y);
     doc.text(`${pct}%`, 430, y);
     doc.text(getLetterGrade(Number(pct)), 505, y);
@@ -163,28 +163,31 @@ export function exportTestToPdf(params: {
   const computedTotal =
     questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0) || totalMarks;
 
-  const headerHeight = schoolName?.trim() ? 114 : 98;
+  const titleLabel = memorandumOnly
+    ? `${title || 'Assessment'} — MARKING MEMORANDUM`
+    : title || 'Examination Paper';
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(15);
+  const wrappedTitle = (doc.splitTextToSize(titleLabel, maxWidth) as string[]).slice(0, 2);
+  const metaHeaderHeight = (schoolName?.trim() ? 78 : 58) + wrappedTitle.length * 18 + 20;
   doc.setFillColor(12, 12, 15);
-  doc.rect(0, 0, pageWidth, headerHeight, 'F');
-  doc.setTextColor(255, 255, 255);
+  doc.rect(0, 0, pageWidth, metaHeaderHeight, 'F');
 
   let yCursor = 28;
   if (schoolName?.trim()) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.setTextColor(186, 230, 253);
-    doc.text(schoolName.trim().toUpperCase(), 40, yCursor);
-    yCursor += 20;
+    const schoolLine = (doc.splitTextToSize(schoolName.trim().toUpperCase(), maxWidth) as string[])[0] || '';
+    doc.text(schoolLine, 40, yCursor);
+    yCursor += 18;
   }
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(16);
-  const titleLabel = memorandumOnly
-    ? `${title || 'Assessment'} — MARKING MEMORANDUM`
-    : title || 'Examination Paper';
-  doc.text(titleLabel.slice(0, 72), 40, yCursor);
-  yCursor += 20;
+  doc.setFontSize(15);
+  doc.text(wrappedTitle, 40, yCursor);
+  yCursor += wrappedTitle.length * 18 + 4;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
@@ -205,7 +208,7 @@ export function exportTestToPdf(params: {
     doc.text('OFFICIAL TEACHER MARKING GUIDE & MEMORANDUM', 40, yCursor);
   }
 
-  let y = headerHeight + 26;
+  let y = metaHeaderHeight + 26;
   doc.setTextColor(35, 35, 42);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
@@ -338,7 +341,14 @@ export function exportLessonPlanToPdf(layout: LessonPlanLayoutDocument) {
   // School Header & Optional Logo
   if (layout.customLogoDataUrl) {
     try {
-      doc.addImage(layout.customLogoDataUrl, 'PNG', margin, y - 6, 44, 44);
+      const imgFormat =
+        layout.customLogoDataUrl.startsWith('data:image/jpeg') ||
+        layout.customLogoDataUrl.startsWith('data:image/jpg')
+          ? 'JPEG'
+          : layout.customLogoDataUrl.startsWith('data:image/webp')
+            ? 'WEBP'
+            : 'PNG';
+      doc.addImage(layout.customLogoDataUrl, imgFormat, margin, y - 6, 44, 44);
     } catch {
       // Ignore unsupported data URL format cleanly
     }

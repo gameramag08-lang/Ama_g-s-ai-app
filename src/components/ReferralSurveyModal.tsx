@@ -67,8 +67,11 @@ export const ReferralSurveyModal: React.FC<ReferralSurveyModalProps> = ({
 
   const handleSkip = async () => {
     setSubmitting(true);
+    setErrorMsg('');
     try {
       await onSkip();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Could not skip check-in right now.');
     } finally {
       setSubmitting(false);
     }

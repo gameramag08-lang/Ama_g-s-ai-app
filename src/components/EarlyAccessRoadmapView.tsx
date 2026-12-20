@@ -312,10 +312,9 @@ export const EarlyAccessRoadmapView: React.FC<EarlyAccessRoadmapViewProps> = ({
   // Interactive Roadmap filter
   const [stageFilter, setStageFilter] = useState<RoadmapStage>('ALL');
 
-  const isCreatorAdmin =
-    !userEmail ||
-    userEmail.toLowerCase() === 'gameramag08@gmail.com' ||
-    editingPricing;
+  const isCreatorAdmin = Boolean(
+    userEmail && userEmail.toLowerCase() === 'gameramag08@gmail.com'
+  );
 
   useEffect(() => {
     if (!isSignedIn || !userId) {

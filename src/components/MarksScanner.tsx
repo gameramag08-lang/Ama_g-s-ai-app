@@ -51,16 +51,23 @@ export const MarksScanner: React.FC<MarksScannerProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+  const cameraRequestRef = useRef(0);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      cameraRequestRef.current += 1;
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
       }
     };
   }, []);
 
   const stopCamera = () => {
+    cameraRequestRef.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -70,19 +77,29 @@ export const MarksScanner: React.FC<MarksScannerProps> = ({
 
   const startCamera = async () => {
     setErrorMsg('');
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setErrorMsg('Camera is unavailable in this browser or context. Use Photo Upload instead.');
+      return;
+    }
+    const reqId = ++cameraRequestRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {facingMode: {ideal: 'environment'}, width: {ideal: 1600}, height: {ideal: 1200}},
         audio: false,
       });
+      if (!mountedRef.current || cameraRequestRef.current !== reqId) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       setCameraActive(true);
-      setTimeout(() => {
-        if (videoRef.current) {
+      window.setTimeout(() => {
+        if (videoRef.current && streamRef.current === stream) {
           videoRef.current.srcObject = stream;
         }
       }, 50);
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMsg(
         err instanceof Error
           ? `Camera unavailable (${err.message}). Use Photo Upload or Mobile Camera Capture below.`
@@ -108,14 +125,22 @@ export const MarksScanner: React.FC<MarksScannerProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setErrorMsg('');
+    if (file.size > 16 * 1024 * 1024) {
+      setErrorMsg('Image is too large (max 16 MB). Please take a standard photo or compress it first.');
+      return;
+    }
     setMimeType(file.type || 'image/jpeg');
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setPreviewDataUrl(reader.result);
       }
+    };
+    reader.onerror = () => {
+      setErrorMsg('Could not read the selected image file. Please try again.');
     };
     reader.readAsDataURL(file);
   };
@@ -149,7 +174,19 @@ export const MarksScanner: React.FC<MarksScannerProps> = ({
           maxScore,
         }),
       });
-      const data = await res.json();
+      const textBody = await res.text();
+      let data: {
+        error?: string;
+        detectedTitle?: string;
+        detectedMaxScore?: number;
+        rows?: MarkEntry[];
+        summaryNote?: string;
+      } = {};
+      try {
+        data = JSON.parse(textBody);
+      } catch {
+        throw new Error(`Server returned an unexpected response (${res.status}).`);
+      }
       if (!res.ok) {
         throw new Error(data.error || 'Failed to scan marks');
       }
@@ -198,6 +235,13 @@ export const MarksScanner: React.FC<MarksScannerProps> = ({
     setSaving(true);
     setErrorMsg('');
     try {
+      const cleanedRows = rows.map((r, idx) => ({
+        ...r,
+        studentCode: r.studentCode.trim() || `S-${String(idx + 1).padStart(2, '0')}`,
+        studentName: r.studentName.trim() || `Learner ${idx + 1}`,
+        score: Number.isFinite(Number(r.score)) ? Math.max(0, Number(r.score)) : 0,
+        maxScore: Math.max(1, Math.min(1000, Number(r.maxScore) || Number(maxScore) || 100)),
+      }));
       await onSaveAssessment({
         classId: activeClass.id,
         title: title.trim() || 'Scanned Marks Sheet',
@@ -205,8 +249,8 @@ export const MarksScanner: React.FC<MarksScannerProps> = ({
         gradeLevel: activeClass.gradeLevel,
         type: 'marks_sheet',
         status: 'published',
-        maxScore,
-        entries: rows,
+        maxScore: Math.max(1, Math.min(1000, Number(maxScore) || 100)),
+        entries: cleanedRows,
       });
       setStatusMsg(
         isOnline
@@ -447,16 +491,26 @@ export const MarksScanner: React.FC<MarksScannerProps> = ({
                         <td className="p-2">
                           <input
                             type="number"
+                            min={0}
+                            max={1000}
                             value={row.score}
-                            onChange={(e) => updateRow(idx, {score: Number(e.target.value)})}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              updateRow(idx, {score: Number.isFinite(v) ? Math.max(0, v) : 0});
+                            }}
                             className="w-20 rounded-lg bg-black/50 border border-zinc-800 px-2 py-1.5 text-xs font-mono-tabular text-white"
                           />
                         </td>
                         <td className="p-2">
                           <input
                             type="number"
+                            min={1}
+                            max={1000}
                             value={row.maxScore}
-                            onChange={(e) => updateRow(idx, {maxScore: Number(e.target.value)})}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              updateRow(idx, {maxScore: Number.isFinite(v) && v >= 1 ? Math.min(1000, v) : 1});
+                            }}
                             className="w-20 rounded-lg bg-black/50 border border-zinc-800 px-2 py-1.5 text-xs font-mono-tabular text-zinc-300"
                           />
                         </td>

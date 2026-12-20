@@ -158,7 +158,13 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
         },
         body: JSON.stringify({mode, prompt, context}),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: {reply?: string; error?: string} = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Server returned an unexpected response (${res.status}).`);
+      }
       if (!res.ok) {
         throw new Error(data.error || 'AI Assistant error');
       }
@@ -175,6 +181,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   const handleSave = async () => {
     if (!reply.trim()) return;
     setSaving(true);
+    setErrorMsg('');
     setSavedBanner('');
     try {
       await onSaveNote({
@@ -188,6 +195,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
           ? 'Saved to your AI Notes library.'
           : 'Saved offline. Will sync to your cloud library when reconnected.'
       );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to save note right now.');
     } finally {
       setSaving(false);
     }

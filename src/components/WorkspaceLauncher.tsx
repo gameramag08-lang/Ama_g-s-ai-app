@@ -1,5 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -20,8 +21,10 @@ import {
   FolderOpen,
   LayoutDashboard,
   Lightbulb,
+  MessageSquarePlus,
   Pin,
   PinOff,
+  Play,
   RefreshCw,
   Rocket,
   RotateCcw,
@@ -398,6 +401,7 @@ interface WorkspaceLauncherProps {
   onDeleteNote?: (id: string) => Promise<void>;
   coachEnabled?: boolean;
   onStartTour?: (tourId: 'full-app') => void;
+  onOpenIntroVideo?: (which: 'tutorial' | 'early_access') => void;
   onSignIn: () => void;
   onOpenShareModal: () => void;
   onDismissSharedBanner?: () => void;
@@ -491,6 +495,7 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
   onDeleteNote,
   coachEnabled = true,
   onStartTour,
+  onOpenIntroVideo,
   onSignIn,
   onOpenShareModal,
   onDismissSharedBanner,
@@ -1713,6 +1718,93 @@ export const WorkspaceLauncher: React.FC<WorkspaceLauncherProps> = ({
           )}
         </div>
       </section>
+
+      {/* First-Page Intro Videos Strip: Bubble Tutorial + Early Access Review Message */}
+      {onOpenIntroVideo && (
+        <section className="grid md:grid-cols-2 gap-4 animate-view-enter">
+          <button
+            type="button"
+            onClick={() => onOpenIntroVideo('tutorial')}
+            className="glass-obsidian glass-interactive-blue text-left rounded-2xl p-4 sm:p-5 flex items-center gap-4 border border-sky-400/25 hover:border-sky-400/50 transition cursor-pointer group"
+          >
+            <div className="relative w-28 sm:w-32 aspect-video rounded-xl overflow-hidden border border-zinc-700/80 bg-black shrink-0">
+              <img
+                src="/ama_g_ai_bubble_poster.jpg"
+                alt="Bubble Guideline Tutorial preview"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+              <span className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                <span className="w-8 h-8 rounded-full bg-sky-500/90 flex items-center justify-center shadow-lg">
+                  <Play className="w-3.5 h-3.5 fill-white text-white ml-0.5" />
+                </span>
+              </span>
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center gap-2 text-[11px] font-semibold text-sky-300">
+                <span>1 · Bubble Tutorial</span>
+                <span className="font-mono-tabular text-zinc-400">0:58</span>
+              </div>
+              <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
+                Watch Quick Guideline Bubble Tour
+              </h3>
+              <p className="text-xs text-zinc-400 leading-snug line-clamp-2">
+                See what Marks Scanner, Test Generator, Excel Gradebook, Lessons, and AI Chat do.
+              </p>
+            </div>
+          </button>
+
+          <div className="glass-obsidian rounded-2xl p-4 sm:p-5 flex items-center gap-4 border border-amber-400/30 bg-gradient-to-br from-amber-950/20 via-zinc-950/90 to-black">
+            <button
+              type="button"
+              onClick={() => onOpenIntroVideo('early_access')}
+              className="relative w-28 sm:w-32 aspect-video rounded-xl overflow-hidden border border-amber-400/40 bg-black shrink-0 cursor-pointer group"
+              aria-label="Play Early Access Review Video"
+            >
+              <img
+                src="/ama_g_ai_early_access_poster.jpg"
+                alt="Early Access Review Message preview"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+              <span className="absolute inset-0 bg-black/35 flex items-center justify-center">
+                <span className="w-8 h-8 rounded-full bg-amber-500/90 flex items-center justify-center shadow-lg">
+                  <Play className="w-3.5 h-3.5 fill-zinc-950 text-zinc-950 ml-0.5" />
+                </span>
+              </span>
+            </button>
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>2 · Early Access Message</span>
+                <span className="font-mono-tabular text-zinc-400">0:42</span>
+              </div>
+              <h3 className="text-sm sm:text-base font-bold text-white leading-snug">
+                For HODs, Principals &amp; Teachers
+              </h3>
+              <p className="text-xs text-zinc-400 leading-snug line-clamp-2">
+                Not officially finished yet—some features may have bugs. Review &amp; share what you need.
+              </p>
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onOpenIntroVideo('early_access')}
+                  className="text-[11px] font-semibold text-amber-200 hover:text-amber-100 underline underline-offset-2 cursor-pointer"
+                >
+                  Play Message
+                </button>
+                <span className="text-zinc-600" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={() => onChooseSection('roadmap')}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                >
+                  <MessageSquarePlus className="w-3 h-3" />
+                  Give Feedback
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Hub Feedback Toast */}
       {hubFeedback && (

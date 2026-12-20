@@ -144,6 +144,8 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
   const curriculumStreamRef = useRef<MediaStream | null>(null);
   const curriculumFileInputRef = useRef<HTMLInputElement | null>(null);
   const curriculumImageInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+  const curriculumCamReqRef = useRef(0);
 
   // Generation settings
   const [schoolName, setSchoolName] = useState('');
@@ -233,9 +235,13 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
   }, [initialAssessment]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      curriculumCamReqRef.current += 1;
       if (curriculumStreamRef.current) {
         curriculumStreamRef.current.getTracks().forEach((t) => t.stop());
+        curriculumStreamRef.current = null;
       }
     };
   }, []);
@@ -246,6 +252,7 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
   }, [questions, targetTotalMarks]);
 
   const stopCurriculumCamera = () => {
+    curriculumCamReqRef.current += 1;
     if (curriculumStreamRef.current) {
       curriculumStreamRef.current.getTracks().forEach((t) => t.stop());
       curriculumStreamRef.current = null;
@@ -259,19 +266,25 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
       setErrorMsg('Camera is unavailable in this browser. Upload curriculum images or PDFs instead.');
       return;
     }
+    const reqId = ++curriculumCamReqRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {facingMode: {ideal: 'environment'}, width: {ideal: 1600}, height: {ideal: 1200}},
         audio: false,
       });
+      if (!mountedRef.current || curriculumCamReqRef.current !== reqId) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       curriculumStreamRef.current = stream;
       setCurriculumCameraOpen(true);
       window.setTimeout(() => {
-        if (curriculumVideoRef.current) {
+        if (curriculumVideoRef.current && curriculumStreamRef.current === stream) {
           curriculumVideoRef.current.srcObject = stream;
         }
       }, 60);
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMsg(
         err instanceof Error
           ? `Camera unavailable (${err.message}). Upload curriculum images or PDF files instead.`
@@ -317,6 +330,7 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
     const picked = Array.from(fileList).slice(0, availableSlots);
     if (picked.length === 0) {
       setErrorMsg('Maximum 6 curriculum files or photos are allowed at once.');
+      e.target.value = '';
       return;
     }
 
@@ -325,6 +339,10 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
       const lower = file.name.toLowerCase();
       if (lower.endsWith('.doc') && !lower.endsWith('.docx')) {
         setErrorMsg('Legacy .doc files are unsupported. Save as PDF, .docx, or take a page photo.');
+        continue;
+      }
+      if (file.size > 14 * 1024 * 1024) {
+        setErrorMsg(`"${file.name}" exceeds 14 MB. Please compress it or split pages before uploading.`);
         continue;
       }
       const dataUrl = await new Promise<string>((resolve) => {
@@ -389,7 +407,13 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
           })),
         }),
       });
-      const data = (await res.json()) as {curriculum?: ExtractedCurriculum; error?: string};
+      const rawText = await res.text();
+      let data: {curriculum?: ExtractedCurriculum; error?: string} = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Server returned an unexpected response (${res.status}).`);
+      }
       if (!res.ok || !data.curriculum) {
         throw new Error(data.error || 'Could not extract curriculum details.');
       }
@@ -512,7 +536,20 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
           focusMode: generatorFocus,
         }),
       });
-      const data = await res.json();
+      const rawGenText = await res.text();
+      let data: {
+        error?: string;
+        title?: string;
+        instructions?: string;
+        markingGuidelinesSummary?: string;
+        durationMinutes?: number;
+        questions?: TestQuestion[];
+      } = {};
+      try {
+        data = JSON.parse(rawGenText);
+      } catch {
+        throw new Error(`Server returned an unexpected response (${res.status}).`);
+      }
       if (!res.ok) {
         throw new Error(data.error || 'Failed to generate test.');
       }
@@ -584,13 +621,16 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
     if (questions.length === 0) return;
     setSaving(true);
     setErrorMsg('');
-    const finalTitle = testTitle.trim() || `${subject} Assessment`;
+    const finalSubject = (isCustomSubject ? customSubjectInput : subject).trim() || activeClass.subject;
+    const finalTitle = testTitle.trim() || `${finalSubject} Assessment`;
+    const sameClassAsInitial =
+      initialAssessment?.type === 'generated_test' && initialAssessment.classId === activeClass.id;
     try {
       await onSaveAssessment({
-        id: initialAssessment?.type === 'generated_test' ? initialAssessment.id : undefined,
+        id: sameClassAsInitial ? initialAssessment.id : undefined,
         classId: activeClass.id,
         title: finalTitle,
-        subject,
+        subject: finalSubject,
         gradeLevel,
         type: 'generated_test',
         status: 'published',
@@ -601,7 +641,7 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
       if (typeof window !== 'undefined') {
         try {
           window.localStorage.setItem(
-            getDraftMetaKey(finalTitle, subject),
+            getDraftMetaKey(finalTitle, finalSubject),
             JSON.stringify({schoolName, durationMinutes, markingGuidelines})
           );
         } catch {
@@ -612,6 +652,10 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
         isOnline
           ? `Saved "${finalTitle}" to ${activeClass.name}.`
           : `Saved offline for ${activeClass.name}. Syncs automatically when reconnected.`
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to save assessment right now. Please try again.'
       );
     } finally {
       setSaving(false);

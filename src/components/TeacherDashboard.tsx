@@ -63,6 +63,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
   const [fullName, setFullName] = useState('');
   const [learnerNotes, setLearnerNotes] = useState('');
   const [savingLearner, setSavingLearner] = useState(false);
+  const [dashboardError, setDashboardError] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const activeClass = useMemo(
     () => classes.find((c) => c.id === selectedClassId) || classes[0] || null,
@@ -89,6 +92,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     e.preventDefault();
     if (!className.trim() || !classSubject.trim() || !classGrade.trim()) return;
     setSavingClass(true);
+    setDashboardError('');
     try {
       await onCreateClass({
         name: className,
@@ -100,6 +104,8 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       setClassSubject('');
       setClassGrade('');
       setShowClassForm(false);
+    } catch (err) {
+      setDashboardError(err instanceof Error ? err.message : 'Unable to create classroom.');
     } finally {
       setSavingClass(false);
     }
@@ -109,6 +115,7 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     e.preventDefault();
     if (!activeClass || !studentCode.trim() || !fullName.trim()) return;
     setSavingLearner(true);
+    setDashboardError('');
     try {
       await onCreateLearner({
         classId: activeClass.id,
@@ -120,13 +127,40 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
       setFullName('');
       setLearnerNotes('');
       setShowLearnerForm(false);
+    } catch (err) {
+      setDashboardError(err instanceof Error ? err.message : 'Unable to add learner.');
     } finally {
       setSavingLearner(false);
     }
   };
 
+  const handleConfirmDeleteAssessment = async (id: string) => {
+    setDeletingId(id);
+    setDashboardError('');
+    try {
+      await onDeleteAssessment(id);
+      setConfirmDeleteId(null);
+    } catch (err) {
+      setDashboardError(err instanceof Error ? err.message : 'Unable to delete assessment.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   return (
     <div className="space-y-8">
+      {dashboardError && (
+        <div className="rounded-xl border border-red-500/35 bg-red-950/40 px-4 py-3 text-xs sm:text-sm text-red-200 flex items-center justify-between gap-3">
+          <span>{dashboardError}</span>
+          <button
+            type="button"
+            onClick={() => setDashboardError('')}
+            className="text-red-300 hover:text-white text-xs font-semibold cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       {/* Hero Banner & Quick Actions */}
       <section className="glass-obsidian rounded-2xl overflow-hidden relative">
         <div className="grid lg:grid-cols-12 items-stretch">
@@ -571,13 +605,34 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
                               </button>
                             </>
                           )}
-                          <button
-                            onClick={() => onDeleteAssessment(item.id)}
-                            aria-label={`Delete ${item.title}`}
-                            className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {confirmDeleteId === item.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingId === item.id}
+                                onClick={() => void handleConfirmDeleteAssessment(item.id)}
+                                className="rounded-lg border border-red-400/50 bg-red-950/70 px-2 py-1 text-[11px] font-semibold text-red-200 hover:bg-red-900/70 cursor-pointer disabled:opacity-50"
+                              >
+                                {deletingId === item.id ? 'Deleting...' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-300 cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(item.id)}
+                              aria-label={`Delete ${item.title}`}
+                              className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-zinc-800 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

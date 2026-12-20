@@ -37,6 +37,7 @@ export const ExcelGenerator: React.FC<ExcelGeneratorProps> = ({
   );
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [feedbackIsError, setFeedbackIsError] = useState(false);
 
   useEffect(() => {
     if (initialAssessment) {
@@ -103,27 +104,42 @@ export const ExcelGenerator: React.FC<ExcelGeneratorProps> = ({
 
   const handleSave = async () => {
     if (!activeClass) {
+      setFeedbackIsError(true);
       setFeedback('Please create or select a classroom in the Teacher Dashboard first.');
       return;
     }
     setSaving(true);
     setFeedback('');
+    setFeedbackIsError(false);
+    const sameClassAsEdited =
+      editingId && initialAssessment?.id === editingId && initialAssessment.classId === activeClass.id;
     try {
       await onSaveAssessment({
-        id: editingId,
+        id: sameClassAsEdited ? editingId : undefined,
         classId: activeClass.id,
         title: title.trim() || 'Dynamic Term Gradebook',
         subject: activeClass.subject,
         gradeLevel: activeClass.gradeLevel,
         type: 'excel_workbook',
         status: 'published',
-        maxScore: defaultMax,
-        entries,
+        maxScore: Math.max(1, Math.min(1000, Number(defaultMax) || 100)),
+        entries: entries.map((r, idx) => ({
+          ...r,
+          studentCode: r.studentCode.trim() || `S-${String(idx + 1).padStart(2, '0')}`,
+          studentName: r.studentName.trim() || `Learner ${idx + 1}`,
+          score: Number.isFinite(Number(r.score)) ? Math.max(0, Number(r.score)) : 0,
+          maxScore: Math.max(1, Math.min(1000, Number(r.maxScore) || Number(defaultMax) || 100)),
+        })),
       });
       setFeedback(
         isOnline
           ? 'Workbook saved to your encrypted cloud workspace.'
           : 'Workbook saved locally offline. Syncs automatically when reconnected.'
+      );
+    } catch (err) {
+      setFeedbackIsError(true);
+      setFeedback(
+        err instanceof Error ? err.message : 'Unable to save workbook right now. Please try again.'
       );
     } finally {
       setSaving(false);
@@ -176,7 +192,10 @@ export const ExcelGenerator: React.FC<ExcelGeneratorProps> = ({
               min={1}
               max={1000}
               value={defaultMax}
-              onChange={(e) => setDefaultMax(Number(e.target.value) || 100)}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setDefaultMax(Number.isFinite(v) && v >= 1 ? Math.min(1000, v) : 100);
+              }}
               className="w-full rounded-xl bg-black/60 border border-zinc-700 px-3 py-2.5 text-sm font-mono-tabular text-white focus:outline-none focus:border-zinc-400"
             />
           </div>
@@ -245,16 +264,26 @@ export const ExcelGenerator: React.FC<ExcelGeneratorProps> = ({
                       <td className="p-2 text-right">
                         <input
                           type="number"
+                          min={0}
+                          max={1000}
                           value={row.score}
-                          onChange={(e) => updateRow(idx, {score: Number(e.target.value)})}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            updateRow(idx, {score: Number.isFinite(v) ? Math.max(0, v) : 0});
+                          }}
                           className="w-20 rounded-lg bg-black/50 border border-zinc-800 px-2 py-1.5 text-xs font-mono-tabular text-white text-right"
                         />
                       </td>
                       <td className="p-2 text-right">
                         <input
                           type="number"
+                          min={1}
+                          max={1000}
                           value={row.maxScore}
-                          onChange={(e) => updateRow(idx, {maxScore: Number(e.target.value)})}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            updateRow(idx, {maxScore: Number.isFinite(v) && v >= 1 ? Math.min(1000, v) : 1});
+                          }}
                           className="w-20 rounded-lg bg-black/50 border border-zinc-800 px-2 py-1.5 text-xs font-mono-tabular text-zinc-300 text-right"
                         />
                       </td>
@@ -288,7 +317,13 @@ export const ExcelGenerator: React.FC<ExcelGeneratorProps> = ({
         )}
 
         {feedback && (
-          <div className="rounded-xl border border-zinc-700 bg-zinc-900/90 px-4 py-2.5 text-xs text-zinc-200">
+          <div
+            className={`rounded-xl border px-4 py-2.5 text-xs ${
+              feedbackIsError
+                ? 'border-red-500/35 bg-red-950/40 text-red-200'
+                : 'border-emerald-500/30 bg-emerald-950/30 text-emerald-200'
+            }`}
+          >
             {feedback}
           </div>
         )}

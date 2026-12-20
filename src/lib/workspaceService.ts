@@ -351,24 +351,76 @@ export async function createLearnerRecord(
   }
 }
 
+function sanitizeFirestoreValue(value: unknown): unknown {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object') return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => sanitizeFirestoreValue(item))
+      .filter((item) => item !== undefined);
+  }
+  const clean: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const next = sanitizeFirestoreValue(v);
+    if (next !== undefined) {
+      clean[k] = next;
+    }
+  }
+  return clean;
+}
+
 export async function saveAssessmentRecord(
   uid: string,
   data: Omit<Assessment, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> & {id?: string},
   isOnline: boolean
 ): Promise<Assessment> {
   const id = data.id || makeDocId('asmt');
+  const clampedMaxScore = Math.max(
+    1,
+    Math.min(1000, Number.isFinite(Number(data.maxScore)) && Number(data.maxScore) > 0 ? Number(data.maxScore) : 100)
+  );
   const payload: Record<string, unknown> = {
     ownerId: uid,
     classId: data.classId,
-    title: data.title.trim().slice(0, 160),
-    subject: data.subject.trim().slice(0, 100),
+    title: (data.title || 'Untitled Assessment').trim().slice(0, 160),
+    subject: (data.subject || 'General').trim().slice(0, 100),
     gradeLevel: (data.gradeLevel || 'General').trim().slice(0, 60),
     type: data.type,
     status: data.status,
-    maxScore: Math.max(1, Math.min(1000, Number(data.maxScore) || 100)),
+    maxScore: clampedMaxScore,
   };
-  if (data.entries) payload.entries = data.entries.slice(0, 250);
-  if (data.questions) payload.questions = data.questions.slice(0, 100);
+  if (data.entries) {
+    payload.entries = sanitizeFirestoreValue(
+      data.entries.slice(0, 250).map((e, idx) => ({
+        studentCode: String(e.studentCode ?? `S-${String(idx + 1).padStart(2, '0')}`).slice(0, 40),
+        studentName: String(e.studentName ?? `Learner ${idx + 1}`).slice(0, 120),
+        score: Number.isFinite(Number(e.score)) ? Math.max(0, Number(e.score)) : 0,
+        maxScore: Math.max(
+          1,
+          Math.min(1000, Number.isFinite(Number(e.maxScore)) && Number(e.maxScore) > 0 ? Number(e.maxScore) : clampedMaxScore)
+        ),
+        ...(e.confidence ? {confidence: e.confidence} : {}),
+        ...(e.notes !== undefined && e.notes !== null && String(e.notes).trim()
+          ? {notes: String(e.notes).slice(0, 300)}
+          : {}),
+      }))
+    );
+  }
+  if (data.questions) {
+    payload.questions = sanitizeFirestoreValue(
+      data.questions.slice(0, 100).map((q, idx) => ({
+        number: Number.isFinite(Number(q.number)) ? Math.max(1, Math.round(Number(q.number))) : idx + 1,
+        type: q.type || 'short_answer',
+        prompt: String(q.prompt ?? '').slice(0, 2000),
+        ...(Array.isArray(q.options) && q.options.length > 0
+          ? {options: q.options.map((opt) => String(opt ?? '').slice(0, 500))}
+          : {}),
+        correctAnswer: String(q.correctAnswer ?? '').slice(0, 1500),
+        ...(q.rubricNote ? {rubricNote: String(q.rubricNote).slice(0, 800)} : {}),
+        marks: Math.max(1, Math.min(200, Number.isFinite(Number(q.marks)) && Number(q.marks) > 0 ? Number(q.marks) : 1)),
+      }))
+    );
+  }
   if (data.instructions?.trim()) payload.instructions = data.instructions.trim().slice(0, 1500);
 
   if (!isOnline) {
@@ -387,11 +439,16 @@ export async function saveAssessmentRecord(
     const existingSnap = data.id ? await getDoc(ref) : null;
     if (existingSnap?.exists()) {
       const existingData = existingSnap.data();
-      await setDoc(ref, {
+      // Preserve existing status and classId on content updates so firestore.rules validation passes cleanly
+      const safeUpdatePayload: Record<string, unknown> = {
         ...payload,
+        classId: existingData.classId || payload.classId,
+        status: existingData.status || payload.status,
         createdAt: existingData.createdAt,
         updatedAt: serverTimestamp(),
-      });
+      };
+      await setDoc(ref, safeUpdatePayload);
+      return {id, ...(safeUpdatePayload as unknown as Omit<Assessment, 'id'>)};
     } else {
       await setDoc(ref, {
         ...payload,

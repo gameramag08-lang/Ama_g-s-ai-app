@@ -484,7 +484,13 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
         mimeType: blob.type || 'audio/webm',
       }),
     });
-    const data = (await res.json()) as {transcript?: string; error?: string};
+    const rawText = await res.text();
+    let data: {transcript?: string; error?: string} = {};
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      throw new Error(`Transcription service returned an unexpected response (${res.status}).`);
+    }
     if (!res.ok) {
       throw new Error(data.error || 'Could not transcribe voice input.');
     }
@@ -742,7 +748,22 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
           }),
           signal: chatAbort.signal,
         });
-        const fallbackData = await fallbackRes.json();
+        const fallbackText = await fallbackRes.text();
+        let fallbackData: {
+          reply?: string;
+          error?: string;
+          navigateToTab?: string;
+          testFocus?: string;
+          assistantCategory?: string;
+          navigationLabel?: string;
+          navigationReason?: string;
+          tourId?: string;
+        } = {};
+        try {
+          fallbackData = JSON.parse(fallbackText);
+        } catch {
+          throw new Error(`AMA_G AI Assistant returned an unexpected response (${fallbackRes.status}).`);
+        }
         if (!fallbackRes.ok) {
           throw new Error(fallbackData.error || 'AMA_G AI Assistant could not reply right now.');
         }
@@ -784,7 +805,7 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
           const jsonStr = line.slice(5).trim();
           if (!jsonStr) continue;
 
-          const eventData = JSON.parse(jsonStr) as {
+          let eventData: {
             type?: 'delta' | 'done' | 'error';
             text?: string;
             reply?: string;
@@ -798,6 +819,11 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
               tourId?: string;
             } | null;
           };
+          try {
+            eventData = JSON.parse(jsonStr);
+          } catch {
+            continue;
+          }
 
           if (eventData.type === 'error') {
             throw new Error(eventData.error || 'Connection interrupted during response.');
@@ -955,6 +981,10 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
           autoGainControl: true,
         },
       });
+      if (liveAbortedRef.current && options?.enableAutoTurn !== undefined) {
+        stream.getTracks().forEach((t) => t.stop());
+        return false;
+      }
       setMicPermissionState('granted');
       mediaStreamRef.current = stream;
       recordedChunksRef.current = [];
@@ -1352,7 +1382,12 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
           <button
             type="button"
             onClick={() => {
-              if (isRecording) cleanupMediaCapture();
+              if (mode === 'live' || liveSessionActive) {
+                handleEndLiveConversation();
+              } else if (isRecording) {
+                cleanupMediaCapture();
+                setIsRecording(false);
+              }
               setMode('chat');
             }}
             className={`rounded-2xl p-4 text-left border transition flex items-start gap-3 min-h-[76px] cursor-pointer ${
@@ -1372,7 +1407,12 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
 
           <button
             type="button"
-            onClick={() => setMode('voice')}
+            onClick={() => {
+              if (mode === 'live' || liveSessionActive) {
+                handleEndLiveConversation();
+              }
+              setMode('voice');
+            }}
             className={`rounded-2xl p-4 text-left border transition flex items-start gap-3 min-h-[76px] cursor-pointer ${
               mode === 'voice'
                 ? 'border-sky-400/60 bg-sky-500/15 shadow-[0_0_24px_-8px_rgba(56,189,248,0.35)]'
@@ -1390,7 +1430,13 @@ export const CompanionAssistant: React.FC<CompanionAssistantProps> = ({
 
           <button
             type="button"
-            onClick={() => setMode('live')}
+            onClick={() => {
+              if (isRecording) {
+                cleanupMediaCapture();
+                setIsRecording(false);
+              }
+              setMode('live');
+            }}
             className={`rounded-2xl p-4 text-left border transition flex items-start gap-3 min-h-[76px] cursor-pointer ${
               mode === 'live'
                 ? 'border-sky-400/60 bg-sky-500/15 shadow-[0_0_24px_-8px_rgba(56,189,248,0.35)]'

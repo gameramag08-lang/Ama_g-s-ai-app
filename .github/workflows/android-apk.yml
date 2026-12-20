@@ -1,8 +1,16 @@
-
 name: AMA_G AI - Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'Live HTTPS URL of your AMA_G AI app (leave default to use the published preview URL)'
+        required: false
+        default: 'https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app'
+      app_version:
+        description: 'APK version name (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
 
 permissions:
   contents: read
@@ -13,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Download AMA_G AI source code
+      - name: Checkout AMA_G AI source code
         uses: actions/checkout@v4
 
       - name: Install Java 17
@@ -22,75 +30,175 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Node.js
+      - name: Install Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
-
-      - name: Check Android configuration
-        run: |
-          node -e '
-            const fs = require("fs");
-            const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
-            if (m.host !== "amag-ai.onrender.com") throw new Error("Incorrect website host");
-            if (m.navigationDividerColor !== "#18181B") throw new Error("Incorrect navigation colour");
-            console.log("AMA_G AI configuration is valid.");
-          '
+          node-version: '22'
 
       - name: Install Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android build packages
+      - name: Install Android build packages and accept licenses
         run: |
-          sdkmanager "platform-tools"
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Install Bubblewrap
+      - name: Install Bubblewrap CLI
         run: npm install -g @bubblewrap/cli
 
-      - name: Configure Bubblewrap
+      - name: Configure Bubblewrap non-interactively
         run: |
-          bubblewrap updateConfig \
-            --jdkPath="$JAVA_HOME" \
-            --androidSdkPath="$ANDROID_HOME"
+          mkdir -p "$HOME/.bubblewrap"
+          cat > "$HOME/.bubblewrap/config.json" <<EOF
+          {
+            "jdkPath": "$JAVA_HOME",
+            "androidSdkPath": "$ANDROID_HOME"
+          }
+          EOF
+          cat "$HOME/.bubblewrap/config.json"
 
-      - name: Check Android tools
+      - name: Prepare signing keystore
+        id: keystore
+        env:
+          SECRET_KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          bubblewrap doctor
-          java -version
-          sdkmanager --list_installed
+          if [ -n "$SECRET_KS_B64" ] && [ -n "$SECRET_KS_PASS" ] && [ -n "$SECRET_KEY_ALIAS" ] && [ -n "$SECRET_KEY_PASS" ]; then
+            echo "Using repository secret keystore."
+            echo "$SECRET_KS_B64" | base64 -d > android.keystore
+            KS_PASS="$SECRET_KS_PASS"
+            KEY_ALIAS="$SECRET_KEY_ALIAS"
+            KEY_PASS="$SECRET_KEY_PASS"
+          else
+            echo "No keystore secrets configured; generating a fresh release keystore for this build."
+            KS_PASS="amagbuild123"
+            KEY_ALIAS="amag"
+            KEY_PASS="amagbuild123"
+            keytool -genkeypair -v \
+              -keystore android.keystore \
+              -alias "$KEY_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$KS_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=AMA_G AI, OU=Education, O=AMA_G AI, L=Walvis Bay, S=Erongo, C=NA"
+          fi
+          echo "keystore_pass=$KS_PASS" >> "$GITHUB_OUTPUT"
+          echo "key_alias=$KEY_ALIAS" >> "$GITHUB_OUTPUT"
+          echo "key_pass=$KEY_PASS" >> "$GITHUB_OUTPUT"
+          echo "=== Keystore SHA-256 Fingerprint (save for assetlinks.json if desired) ==="
+          keytool -list -v -keystore android.keystore -alias "$KEY_ALIAS" -storepass "$KS_PASS" | grep -E "SHA1:|SHA256:" || true
 
-      - name: Create temporary signing key
+      - name: Update twa-manifest.json and verify icons
+        env:
+          INPUT_URL: ${{ inputs.app_url }}
+          INPUT_VERSION: ${{ inputs.app_version }}
+          KEY_ALIAS: ${{ steps.keystore.outputs.key_alias }}
         run: |
-          keytool -genkeypair -v \
-            -keystore android.keystore \
-            -alias amag \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass amagbuild123 \
-            -keypass amagbuild123 \
-            -dname "CN=AMA_G AI, OU=Education, O=AMA_G AI, L=Walvis Bay, S=Erongo, C=NA"
+          export TARGET_URL="${INPUT_URL:-https://ais-pre-bm5mbxcrdgiygzqyt6bgno-450294612609.europe-west3.run.app}"
+          export VERSION_NAME="${INPUT_VERSION:-1.0.0}"
 
-      - name: Generate Android project
-        run: |
-          bubblewrap update --appVersionName="1.0.0"
+          # Verify local icons exist
+          test -f public/pwa-512x512.png
+          test -f public/pwa-maskable-512x512.png
+          test -f public/pwa-192x192.png
 
-      - name: Build signed Android APK
+          node -e '
+            const fs = require("fs");
+            const rawUrl = process.env.TARGET_URL.trim();
+            const parsed = new URL(rawUrl.startsWith("http") ? rawUrl : "https://" + rawUrl);
+            const origin = parsed.origin;
+            const host = parsed.host;
+
+            const manifest = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
+            manifest.host = host;
+            manifest.fullScopeUrl = origin + "/";
+            manifest.startUrl = "/";
+            manifest.iconUrl = origin + "/pwa-512x512.png";
+            manifest.maskableIconUrl = origin + "/pwa-maskable-512x512.png";
+            manifest.appVersionName = process.env.VERSION_NAME;
+            manifest.signingKey = {
+              path: "./android.keystore",
+              alias: process.env.KEY_ALIAS || "amag"
+            };
+            manifest.shortcuts = [
+              {
+                name: "Marks Scanner",
+                shortName: "Scanner",
+                url: origin + "/?tab=scanner",
+                chosenIconUrl: origin + "/pwa-192x192.png"
+              },
+              {
+                name: "Excel Generator",
+                shortName: "Excel",
+                url: origin + "/?tab=excel",
+                chosenIconUrl: origin + "/pwa-192x192.png"
+              },
+              {
+                name: "Test Generator",
+                shortName: "Tests",
+                url: origin + "/?tab=tests",
+                chosenIconUrl: origin + "/pwa-192x192.png"
+              }
+            ];
+            fs.writeFileSync("twa-manifest.json", JSON.stringify(manifest, null, 2));
+            console.log("Updated twa-manifest.json for host:", host);
+          '
+
+          # Quick check whether remote icons are reachable yet
+          ORIGIN="$(node -e 'const u = new URL(process.env.TARGET_URL.startsWith("http") ? process.env.TARGET_URL : "https://" + process.env.TARGET_URL); console.log(u.origin);')"
+          HTTP_CODE="$(curl -s -o /dev/null -w '%{http_code}' "$ORIGIN/pwa-512x512.png" || echo '000')"
+          echo "Remote icon check ($ORIGIN/pwa-512x512.png) -> HTTP $HTTP_CODE"
+          echo "icon_code=$HTTP_CODE" >> "$GITHUB_ENV"
+          echo "target_origin=$ORIGIN" >> "$GITHUB_ENV"
+          echo "target_version=$VERSION_NAME" >> "$GITHUB_ENV"
+
+      - name: Generate Android project and build signed APK
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ steps.keystore.outputs.keystore_pass }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ steps.keystore.outputs.key_pass }}
         run: |
-          bubblewrap build \
-            --skipPwaValidation \
-            --signingKeyPath="./android.keystore" \
-            --signingKeyAlias="amag" \
-            --signingKeyPassword="amagbuild123" \
-            --signingKeystorePassword="amagbuild123"
+          SERVER_PID=""
+          cleanup() {
+            if [ -n "$SERVER_PID" ]; then
+              kill "$SERVER_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+
+          # If the remote host is not live yet (e.g. Render pending deploy), serve local public/ icons
+          if [ "$icon_code" != "200" ]; then
+            echo "Remote icons not reachable (HTTP $icon_code); serving local public/ icons during APK generation."
+            npx --yes serve -l 8787 public > /tmp/icon-serve.log 2>&1 &
+            SERVER_PID=$!
+            sleep 2
+            node -e '
+              const fs = require("fs");
+              const m = JSON.parse(fs.readFileSync("twa-manifest.json", "utf8"));
+              m.iconUrl = "http://127.0.0.1:8787/pwa-512x512.png";
+              m.maskableIconUrl = "http://127.0.0.1:8787/pwa-maskable-512x512.png";
+              if (Array.isArray(m.shortcuts)) {
+                m.shortcuts = m.shortcuts.map((s) => ({
+                  ...s,
+                  chosenIconUrl: "http://127.0.0.1:8787/pwa-192x192.png"
+                }));
+              }
+              fs.writeFileSync("twa-manifest.json", JSON.stringify(m, null, 2));
+            '
+          fi
+
+          yes "" | bubblewrap update --appVersionName="$target_version" --skipVersionUpgrade
+          yes "" | bubblewrap build --skipPwaValidation
 
       - name: Collect APK
         run: |
           mkdir -p artifacts
           find . -type f -name "*.apk" \
             -not -path "./artifacts/*" \
+            -not -path "./node_modules/*" \
             -exec cp {} artifacts/ \;
           echo "Generated APK files:"
           ls -lh artifacts/
@@ -102,4 +210,4 @@ jobs:
           name: AMA_G-AI-Android-APK
           path: artifacts/*.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14

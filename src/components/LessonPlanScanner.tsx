@@ -138,6 +138,8 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef(true);
+  const cameraReqRef = useRef(0);
 
   useEffect(() => {
     if (loadedLayoutFromNote) {
@@ -146,14 +148,19 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
   }, [loadedLayoutFromNote]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      cameraReqRef.current += 1;
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
+        streamRef.current = null;
       }
     };
   }, []);
 
   const stopCamera = () => {
+    cameraReqRef.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -163,19 +170,29 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
 
   const startCamera = async () => {
     setErrorMsg('');
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      setErrorMsg('Camera is unavailable in this browser. Upload a lesson plan photo, PDF, or Word document instead.');
+      return;
+    }
+    const reqId = ++cameraReqRef.current;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {facingMode: {ideal: 'environment'}, width: {ideal: 1600}, height: {ideal: 1200}},
         audio: false,
       });
+      if (!mountedRef.current || cameraReqRef.current !== reqId) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       setCameraActive(true);
       window.setTimeout(() => {
-        if (videoRef.current) {
+        if (videoRef.current && streamRef.current === stream) {
           videoRef.current.srcObject = stream;
         }
       }, 60);
     } catch (err) {
+      if (!mountedRef.current) return;
       setErrorMsg(
         err instanceof Error
           ? `Camera unavailable (${err.message}). Upload a lesson plan photo, PDF, or Word document instead.`
@@ -202,6 +219,7 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setErrorMsg('');
     setStatusMsg('');
@@ -213,6 +231,10 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
       );
       return;
     }
+    if (file.size > 16 * 1024 * 1024) {
+      setErrorMsg('File exceeds 16 MB. Please compress the file or upload a smaller scan.');
+      return;
+    }
 
     setFileName(file.name);
     setMimeType(file.type || '');
@@ -222,12 +244,20 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
         setFileDataUrl(reader.result);
       }
     };
+    reader.onerror = () => {
+      setErrorMsg('Could not read the selected file. Please try again.');
+    };
     reader.readAsDataURL(file);
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !layout) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Logo image exceeds 5 MB. Please upload a smaller school crest.');
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -265,7 +295,13 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
           fileName,
         }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: {layout?: LessonPlanLayoutDocument; error?: string} = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Server returned an unexpected response (${res.status}).`);
+      }
       if (!res.ok) {
         throw new Error(data.error || 'Failed to analyze lesson plan layout.');
       }
@@ -321,7 +357,13 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
           instructions: newInstructions.trim(),
         }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: {layout?: LessonPlanLayoutDocument; error?: string} = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Server returned an unexpected response (${res.status}).`);
+      }
       if (!res.ok) {
         throw new Error(data.error || 'Failed to generate lesson plan.');
       }
@@ -359,6 +401,10 @@ export const LessonPlanScanner: React.FC<LessonPlanScannerProps> = ({
         isOnline
           ? 'Saved layout-preserved lesson plan to your Notes Library.'
           : 'Saved offline. Will sync to your Notes Library when reconnected.'
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to save lesson plan right now.'
       );
     } finally {
       setSaving(false);
