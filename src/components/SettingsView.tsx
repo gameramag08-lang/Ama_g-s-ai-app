@@ -1,11 +1,12 @@
 import React from 'react';
-import {MessageSquareHeart, Play, RotateCcw, Sparkles, UserCheck, Volume2, VolumeX} from 'lucide-react';
+import {MessageSquareHeart, Moon, Play, RotateCcw, Sparkles, Sun, UserCheck, Volume2, VolumeX} from 'lucide-react';
 import {
   AI_VOICE_OPTIONS,
   type AINarratorVoice,
   type NarratorEngine,
   useNarrator,
 } from '../context/NarratorContext';
+import {useTheme} from '../context/ThemeContext';
 
 interface SettingsViewProps {
   isSignedIn: boolean;
@@ -39,6 +40,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     isSpeaking,
     isLoadingAudio,
   } = useNarrator();
+  const {theme, setTheme} = useTheme();
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -46,9 +48,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <p className="text-xs font-medium text-zinc-400">Personalization &amp; Accessibility</p>
         <h1 className="text-2xl sm:text-3xl font-bold text-white">AMA_G AI Settings</h1>
         <p className="text-sm text-zinc-400">
-          Control AI Narrator voice preferences, replay the animated introduction, or manage creator profile details.
+          Switch between Day (white) and Night (black) themes, control AI Narrator voice preferences, or replay the welcome introduction.
         </p>
       </div>
+
+      {/* 0. Appearance: Day / Night Theme Changer */}
+      <section className="glass-obsidian rounded-2xl p-6 space-y-4">
+        <div className="space-y-1">
+          <h2 className="text-lg font-bold text-white">Appearance — Day &amp; Night Theme</h2>
+          <p className="text-xs sm:text-sm text-zinc-400">
+            Choose bright white for daytime classrooms or obsidian black for comfortable night work. Your choice saves automatically.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            type="button"
+            onClick={() => setTheme('light')}
+            className={`rounded-2xl border p-4 text-left flex items-center gap-3 transition cursor-pointer min-h-[60px] ${
+              theme === 'light'
+                ? 'silver-cta border-zinc-900'
+                : 'border-zinc-700 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800'
+            }`}
+          >
+            <Sun className="w-5 h-5 shrink-0" />
+            <div>
+              <p className="text-sm font-bold leading-tight">Day Mode</p>
+              <p className={`text-xs ${theme === 'light' ? 'opacity-80' : 'text-zinc-400'}`}>
+                Crisp white screen
+              </p>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTheme('dark')}
+            className={`rounded-2xl border p-4 text-left flex items-center gap-3 transition cursor-pointer min-h-[60px] ${
+              theme === 'dark'
+                ? 'silver-cta border-white'
+                : 'border-zinc-700 bg-zinc-900/70 text-zinc-200 hover:bg-zinc-800'
+            }`}
+          >
+            <Moon className="w-5 h-5 shrink-0" />
+            <div>
+              <p className="text-sm font-bold leading-tight">Night Mode</p>
+              <p className={`text-xs ${theme === 'dark' ? 'opacity-80' : 'text-zinc-400'}`}>
+                Obsidian black screen
+              </p>
+            </div>
+          </button>
+        </div>
+      </section>
 
       {/* 1. AI Narrator Settings */}
       <section className="glass-obsidian rounded-2xl p-6 space-y-5">

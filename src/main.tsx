@@ -3,14 +3,17 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import {ErrorBoundary} from './components/ErrorBoundary.tsx';
 import {NarratorProvider} from './context/NarratorContext.tsx';
+import {ThemeProvider} from './context/ThemeContext.tsx';
 import './index.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
-      <NarratorProvider>
-        <App />
-      </NarratorProvider>
+      <ThemeProvider>
+        <NarratorProvider>
+          <App />
+        </NarratorProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   </StrictMode>
 );

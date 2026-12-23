@@ -1222,20 +1222,20 @@ export const TestGenerator: React.FC<TestGeneratorProps> = ({
           <div className="sm:col-span-6">
             <label className="block text-xs text-zinc-400 mb-1">Examination Instructions</label>
             <textarea
-              rows={2}
+              rows={3}
               value={customInstructions}
               onChange={(e) => setCustomInstructions(e.target.value)}
-              className="w-full rounded-xl bg-black/60 border border-zinc-700 px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-zinc-400"
+              className="w-full min-h-[76px] resize-y rounded-xl bg-black/60 border border-zinc-700 px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-zinc-400"
             />
           </div>
 
           <div className="sm:col-span-6">
             <label className="block text-xs text-zinc-400 mb-1">Marking Guidelines</label>
             <textarea
-              rows={2}
+              rows={3}
               value={markingGuidelinesInput}
               onChange={(e) => setMarkingGuidelinesInput(e.target.value)}
-              className="w-full rounded-xl bg-black/60 border border-zinc-700 px-3 py-2 text-xs sm:text-sm text-white focus:outline-none focus:border-zinc-400"
+              className="w-full min-h-[76px] resize-y rounded-xl bg-black/60 border border-zinc-700 px-3 py-2.5 text-xs sm:text-sm text-white focus:outline-none focus:border-zinc-400"
             />
           </div>
 

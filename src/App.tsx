@@ -43,6 +43,7 @@ import {GuidedTourOverlay} from './components/GuidedTourOverlay';
 import {getTourById, type TourDefinition} from './lib/appTours';
 import {ShareProjectModal} from './components/ShareProjectModal';
 import {WorkspaceLauncher} from './components/WorkspaceLauncher';
+import {ThemeToggleButton} from './context/ThemeContext';
 import {WelcomeOverlay} from './components/WelcomeOverlay';
 import {NarratorCaptionPanel, NarratorSpeakerButton} from './components/NarratorBar';
 import {ReferralSurveyModal} from './components/ReferralSurveyModal';
@@ -590,6 +591,7 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton />
             <NarratorSpeakerButton />
             <button
               onClick={() => setIsShareModalOpen(true)}
@@ -816,8 +818,9 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: Narrator + Share + Sign out */}
+          {/* Zone 3: Theme + Narrator + Share + Sign out */}
           <div className="flex items-center gap-2 shrink-0">
+            <ThemeToggleButton />
             <NarratorSpeakerButton />
             <button
               onClick={() => setIsShareModalOpen(true)}

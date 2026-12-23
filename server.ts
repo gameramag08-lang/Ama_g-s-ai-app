@@ -151,22 +151,177 @@ async function requireTeacherAuth(req: AuthedRequest, res: Response, next: NextF
   }
 }
 
+const PRIMARY_AI_MODEL = 'gemini-helium';
+const FALLBACK_AI_MODELS = ['gemini-3.5-flash-lite'] as const;
+const AI_MODEL_CHAIN = [PRIMARY_AI_MODEL, ...FALLBACK_AI_MODELS] as const;
+
+type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+
+function isTransientAiError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  return (
+    msg.includes('503') ||
+    msg.includes('500') ||
+    msg.includes('504') ||
+    msg.includes('429') ||
+    msg.includes('unavailable') ||
+    msg.includes('high demand') ||
+    msg.includes('overloaded') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('deadline_exceeded') ||
+    msg.includes('internal') ||
+    msg.includes('try again later') ||
+    msg.includes('econnreset') ||
+    msg.includes('etimedout') ||
+    msg.includes('fetch failed')
+  );
+}
+
+function delayMs(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function buildFriendlyAiErrorMessage(err: unknown): string {
+  const message = err instanceof Error ? err.message : 'Unexpected AI service error';
+  const lower = message.toLowerCase();
+  if (lower.includes('api_key_invalid') || lower.includes('permission_denied')) {
+    return 'AI API key is invalid or missing. Please check Settings > Secrets in AI Studio.';
+  }
+  if (lower.includes('resource_exhausted') || lower.includes('429')) {
+    return 'AI service is temporarily busy. Please wait a few seconds and try again.';
+  }
+  if (
+    lower.includes('503') ||
+    lower.includes('high demand') ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded')
+  ) {
+    return 'Our AI engines are experiencing a brief surge in demand. Please try again in a few seconds.';
+  }
+  if (
+    lower.includes('deadline_exceeded') ||
+    lower.includes('etimedout') ||
+    lower.includes('fetch failed')
+  ) {
+    return 'Connection to the AI service timed out. Check your internet connection and try again.';
+  }
+  return message;
+}
+
+async function createInteractionWithFallback(
+  ai: GoogleGenAI,
+  params: {
+    system_instruction?: string;
+    input: unknown;
+    response_format?: Record<string, unknown>;
+  },
+  thinkingLevel: ThinkingLevel = 'minimal'
+) {
+  let lastErr: unknown;
+  for (let i = 0; i < AI_MODEL_CHAIN.length; i++) {
+    const model = AI_MODEL_CHAIN[i];
+    const maxAttempts = i === 0 ? 2 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const request = {
+          ...params,
+          model,
+          store: false,
+          generation_config: {
+            thinking_level: model === 'gemini-3.5-flash-lite' && thinkingLevel === 'high' ? 'medium' : thinkingLevel,
+          },
+        } as Parameters<GoogleGenAI['interactions']['create']>[0];
+        return (await ai.interactions.create(request)) as {output_text?: string};
+      } catch (err) {
+        lastErr = err;
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        console.warn(`[AMA_G AI] ${model} attempt ${attempt}/${maxAttempts} failed: ${rawMsg}`);
+        const lower = rawMsg.toLowerCase();
+        if (lower.includes('api_key_invalid') || lower.includes('permission_denied')) {
+          throw err;
+        }
+        if (!isTransientAiError(err)) {
+          break;
+        }
+        if (attempt < maxAttempts) {
+          await delayMs(250 * attempt);
+        }
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('AI request failed across all engines.');
+}
+
+async function createStreamWithFallback(
+  ai: GoogleGenAI,
+  params: {
+    system_instruction?: string;
+    input: unknown;
+  },
+  thinkingLevel: ThinkingLevel = 'minimal'
+) {
+  let lastErr: unknown;
+  for (let i = 0; i < AI_MODEL_CHAIN.length; i++) {
+    const model = AI_MODEL_CHAIN[i];
+    const maxAttempts = i === 0 ? 2 : 1;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const request = {
+          ...params,
+          model,
+          store: false,
+          stream: true as const,
+          generation_config: {
+            thinking_level: model === 'gemini-3.5-flash-lite' && thinkingLevel === 'high' ? 'medium' : thinkingLevel,
+          },
+        } as Parameters<GoogleGenAI['interactions']['create']>[0];
+        return (await ai.interactions.create(request)) as AsyncIterable<{
+          event_type: string;
+          delta?: {type?: string; text?: string};
+        }>;
+      } catch (err) {
+        lastErr = err;
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        console.warn(`[AMA_G AI stream] ${model} attempt ${attempt}/${maxAttempts} failed: ${rawMsg}`);
+        const lower = rawMsg.toLowerCase();
+        if (lower.includes('api_key_invalid') || lower.includes('permission_denied')) {
+          throw err;
+        }
+        if (!isTransientAiError(err)) {
+          break;
+        }
+        if (attempt < maxAttempts) {
+          await delayMs(200 * attempt);
+        }
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('AI stream failed across all engines.');
+}
+
 function handleGeminiError(res: Response, err: unknown) {
-  const message = err instanceof Error ? err.message : 'Unexpected Gemini API error';
-  console.error('Gemini API error:', message);
-  if (message.includes('API_KEY_INVALID') || message.includes('PERMISSION_DENIED')) {
-    res.status(403).json({
-      error: 'Gemini API key is invalid or missing. Check Settings > Secrets in AI Studio.',
-    });
+  const rawMessage = err instanceof Error ? err.message : 'Unexpected AI API error';
+  const friendlyMessage = buildFriendlyAiErrorMessage(err);
+  console.error('Gemini API error:', rawMessage);
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes('api_key_invalid') || lower.includes('permission_denied')) {
+    res.status(403).json({error: friendlyMessage});
     return;
   }
-  if (message.includes('RESOURCE_EXHAUSTED') || message.includes('429')) {
-    res.status(429).json({
-      error: 'AI quota reached. Please wait a moment or check your billing quota in Settings > Secrets.',
-    });
+  if (lower.includes('resource_exhausted') || lower.includes('429')) {
+    res.status(429).json({error: friendlyMessage});
     return;
   }
-  res.status(502).json({error: message});
+  if (
+    lower.includes('503') ||
+    lower.includes('high demand') ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded')
+  ) {
+    res.status(503).json({error: friendlyMessage});
+    return;
+  }
+  res.status(502).json({error: friendlyMessage});
 }
 
 async function startServer() {
@@ -224,10 +379,10 @@ async function startServer() {
         : 'Scanned Assessment';
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        system_instruction:
+      const interaction = await createInteractionWithFallback(
+        ai,
+        {
+          system_instruction:
           'You are an accurate optical grading and mark-sheet transcription engine for educators. Extract every visible learner name, student ID/code, and numeric score from the mark sheet, test paper, or grade table image. If a total or max score is visible, respect it; otherwise use the provided maxScore. Never fabricate learners that are not present in the image.',
         input: [
           {
@@ -268,7 +423,9 @@ async function startServer() {
             required: ['detectedTitle', 'detectedMaxScore', 'rows'],
           },
         },
-      });
+        },
+        'low'
+      );
 
       const rawText = interaction.output_text?.trim() || '{}';
       const parsed = JSON.parse(rawText);
@@ -391,11 +548,10 @@ async function startServer() {
       .join('\n');
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        generation_config: {thinking_level: 'low'},
-        system_instruction: systemInstruction,
+      const interaction = await createInteractionWithFallback(
+        ai,
+        {
+          system_instruction: systemInstruction,
         input: promptSections,
         response_format: {
           type: 'text',
@@ -435,7 +591,9 @@ async function startServer() {
             required: ['title', 'instructions', 'durationMinutes', 'totalMarks', 'questions'],
           },
         },
-      });
+        },
+        'low'
+      );
 
       const rawText = interaction.output_text?.trim() || '{}';
       const parsed = JSON.parse(rawText) as {
@@ -562,11 +720,10 @@ async function startServer() {
           'Extract the curriculum title, detected subject, grade level, distinct examinable topics with subtopics, specific learning objectives, and assessment requirements/marking expectations so a teacher can generate exams directly from this curriculum.',
       });
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        generation_config: {thinking_level: 'low'},
-        system_instruction:
+      const interaction = await createInteractionWithFallback(
+        ai,
+        {
+          system_instruction:
           'You are an expert curriculum analyst and optical document OCR engine. Read printed, photographed, or PDF curriculum syllabi accurately and organize all topics, learning objectives, and assessment criteria cleanly without inventing unrelated content.',
         input: modelInput as never,
         response_format: {
@@ -606,7 +763,9 @@ async function startServer() {
             ],
           },
         },
-      });
+        },
+        'low'
+      );
 
       const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
       res.json({curriculum: parsed});
@@ -653,12 +812,14 @@ async function startServer() {
       : prompt.trim().slice(0, 4000);
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        system_instruction: selectedSystem,
-        input: fullPrompt,
-      });
+      const interaction = await createInteractionWithFallback(
+        ai,
+        {
+          system_instruction: selectedSystem,
+          input: fullPrompt,
+        },
+        'minimal'
+      );
 
       res.json({
         reply: interaction.output_text || 'No response generated.',
@@ -816,17 +977,19 @@ async function startServer() {
           ];
         }
 
-        const interaction = await ai.interactions.create({
-          model: 'gemini-4-hydrogen',
-          store: false,
-          system_instruction: systemInstruction,
-          input: modelInput as never,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: lessonPlanLayoutSchema,
+        const interaction = await createInteractionWithFallback(
+          ai,
+          {
+            system_instruction: systemInstruction,
+            input: modelInput,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: lessonPlanLayoutSchema,
+            },
           },
-        });
+          'low'
+        );
 
         const rawText = interaction.output_text?.trim() || '{}';
         const parsed = JSON.parse(rawText);
@@ -873,17 +1036,19 @@ async function startServer() {
         'Keep the number of cells per row identical to the template column count so tables render identically to the teacher’s original sheet.';
 
       try {
-        const interaction = await ai.interactions.create({
-          model: 'gemini-4-hydrogen',
-          store: false,
-          system_instruction: systemInstruction,
-          input: `Original Lesson Plan Layout Template (MUST PRESERVE STRUCTURE):\n${JSON.stringify(layout).slice(0, 35000)}\n\nNew Lesson Details:\n- Topic / Subject Focus: ${newTopic.trim().slice(0, 400)}\n- Grade / Class Level: ${(newGradeLevel || 'Keep template level').slice(0, 80)}\n- Duration: ${(newDuration || 'Keep template duration').slice(0, 60)}\n- Additional Teacher Notes: ${(instructions || 'None').slice(0, 1200)}`,
-          response_format: {
-            type: 'text',
-            mime_type: 'application/json',
-            schema: lessonPlanLayoutSchema,
+        const interaction = await createInteractionWithFallback(
+          ai,
+          {
+            system_instruction: systemInstruction,
+            input: `Original Lesson Plan Layout Template (MUST PRESERVE STRUCTURE):\n${JSON.stringify(layout).slice(0, 35000)}\n\nNew Lesson Details:\n- Topic / Subject Focus: ${newTopic.trim().slice(0, 400)}\n- Grade / Class Level: ${(newGradeLevel || 'Keep template level').slice(0, 80)}\n- Duration: ${(newDuration || 'Keep template duration').slice(0, 60)}\n- Additional Teacher Notes: ${(instructions || 'None').slice(0, 1200)}`,
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: lessonPlanLayoutSchema,
+            },
           },
-        });
+          'low'
+        );
 
         const rawText = interaction.output_text?.trim() || '{}';
         const parsed = JSON.parse(rawText);
@@ -1191,11 +1356,10 @@ async function startServer() {
     const safeMode = mode || 'chat';
 
     try {
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        generation_config: {thinking_level: 'low'},
-        system_instruction:
+      const interaction = await createInteractionWithFallback(
+        ai,
+        {
+          system_instruction:
           buildCompanionSystemInstruction(safeMode) +
           'If the user explicitly asks to open/use an AMA_G AI tool or tour, populate navigateToTab and navigationLabel; otherwise set navigateToTab to "none".',
         input:
@@ -1247,7 +1411,9 @@ async function startServer() {
             required: ['reply', 'navigateToTab'],
           },
         },
-      });
+        },
+        safeMode === 'voice' || safeMode === 'live' ? 'minimal' : 'low'
+      );
 
       const parsed = JSON.parse(interaction.output_text || '{}') as {
         reply?: string;
@@ -1332,20 +1498,20 @@ async function startServer() {
     const ACTION_TAG = '[[AMA_ACTION:';
 
     try {
-      const stream = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        store: false,
-        stream: true,
-        generation_config: {thinking_level: 'low'},
-        system_instruction:
-          buildCompanionSystemInstruction(safeMode) +
-          '\nNAVIGATION ACTION MARKER (optional):\n' +
-          'ONLY when the user specifically wants to open an AMA_G AI section or start a guided tour, append on a final new line at the very end of your response:\n' +
-          '[[AMA_ACTION:{"navigateToTab":"tests","testFocus":"test","assistantCategory":"none","navigationLabel":"Open AI Test Generator","navigationReason":"Build and print exams directly","tourId":"none"}]]\n' +
-          'Valid navigateToTab values: "dashboard", "scanner", "excel", "tests", "assistant", "roadmap", "about", "settings". For ordinary chat or general topics, do NOT include [[AMA_ACTION:...]].',
-        input:
-          `Interaction mode: ${safeMode}\nWorkspace summary: ${safeContext}\n\nConversation:\n${transcript}\n\nAMA_G AI:`,
-      });
+      const stream = await createStreamWithFallback(
+        ai,
+        {
+          system_instruction:
+            buildCompanionSystemInstruction(safeMode) +
+            '\nNAVIGATION ACTION MARKER (optional):\n' +
+            'ONLY when the user specifically wants to open an AMA_G AI section or start a guided tour, append on a final new line at the very end of your response:\n' +
+            '[[AMA_ACTION:{"navigateToTab":"tests","testFocus":"test","assistantCategory":"none","navigationLabel":"Open AI Test Generator","navigationReason":"Build and print exams directly","tourId":"none"}]]\n' +
+            'Valid navigateToTab values: "dashboard", "scanner", "excel", "tests", "assistant", "roadmap", "about", "settings". For ordinary chat or general topics, do NOT include [[AMA_ACTION:...]].',
+          input:
+            `Interaction mode: ${safeMode}\nWorkspace summary: ${safeContext}\n\nConversation:\n${transcript}\n\nAMA_G AI:`,
+        },
+        safeMode === 'voice' || safeMode === 'live' ? 'minimal' : 'low'
+      );
 
       let fullRaw = '';
       let emittedLength = 0;
@@ -1353,7 +1519,7 @@ async function startServer() {
 
       for await (const event of stream) {
         if (closed) break;
-        if (event.event_type === 'step.delta' && event.delta.type === 'text' && event.delta.text) {
+        if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
           fullRaw += event.delta.text;
           if (!actionMarkerStarted) {
             const markerIdx = fullRaw.indexOf(ACTION_TAG);
@@ -1411,10 +1577,12 @@ async function startServer() {
       );
       res.end();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Streaming chat error';
-      console.error('Streaming chat error:', msg);
+      const rawMsg = err instanceof Error ? err.message : 'Streaming chat error';
+      console.error('Streaming chat error:', rawMsg);
       if (!closed) {
-        res.write(`data: ${JSON.stringify({type: 'error', error: msg})}\n\n`);
+        res.write(
+          `data: ${JSON.stringify({type: 'error', error: buildFriendlyAiErrorMessage(err)})}\n\n`
+        );
         res.end();
       }
     }

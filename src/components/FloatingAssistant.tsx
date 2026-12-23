@@ -278,7 +278,7 @@ export const FloatingAssistant: React.FC<FloatingAssistantProps> = ({
         onClick={() => setOpen(!open)}
         aria-label="Open AMA_G AI Floating Assistant"
         title="Ask AMA_G AI Assistant"
-        className="fixed bottom-20 md:bottom-6 left-4 z-40 glass-obsidian glass-blue-glow glass-interactive-blue rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-white min-h-[44px] cursor-pointer shadow-2xl"
+        className="fixed bottom-20 md:bottom-6 left-4 right-auto w-fit z-40 glass-obsidian glass-blue-glow glass-interactive-blue rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-white min-h-[44px] cursor-pointer shadow-2xl"
       >
         <span className="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-500/25 via-zinc-700/70 to-zinc-950 border border-sky-400/35 flex items-center justify-center shrink-0">
           <Bot className="w-4 h-4 text-sky-200" />
